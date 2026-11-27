@@ -8,8 +8,10 @@ import '../config/moderation_config.dart';
 import '../models/monitoring_rule.dart';
 import '../services/api_client.dart';
 import '../services/device_session.dart';
+import '../services/event_queue.dart';
 import '../services/moderator.dart';
 import '../services/monitor_controller.dart';
+import '../services/rule_cache.dart';
 import '../widgets/unsafe_warning.dart';
 import 'settings_screen.dart';
 
@@ -42,9 +44,16 @@ class _ModerationScreenState extends State<ModerationScreen> {
   ModeratorClassifier? _classifier;
   MonitorController? _controller;
   Timer? _ruleTimer;
+  Timer? _retryTimer;
+
+  final EventQueue _eventQueue = EventQueue();
+  final RuleCache _ruleCache = RuleCache();
+  bool _flushingEvents = false;
+  int _pendingEvents = 0;
 
   MonitoringRule? _rule;
   bool _syncingRule = false;
+  bool _usingCachedRule = false;
   String? _ruleError;
 
   String? _error;
@@ -65,6 +74,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
   @override
   void dispose() {
     _ruleTimer?.cancel();
+    _retryTimer?.cancel();
     _controller?.stop();
     _classifier?.dispose();
     super.dispose();
@@ -92,6 +102,13 @@ class _ModerationScreenState extends State<ModerationScreen> {
         const Duration(seconds: 60),
         (_) => _syncRule(),
       );
+      // Queued reports are retried independently of rule polling so a brief
+      // outage does not delay the next rule check.
+      _retryTimer ??= Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => _flushEvents(),
+      );
+      unawaited(_flushEvents());
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = '$error');
@@ -99,6 +116,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
   }
 
   /// Fetches the parent's rule, applies it, then acknowledges the version.
+  /// When the server is unreachable, the last saved rule keeps protection
+  /// running with a clear offline message.
   Future<void> _syncRule([MonitorController? controller]) async {
     final target = controller ?? _controller;
     if (target == null || _syncingRule) return;
@@ -110,27 +129,20 @@ class _ModerationScreenState extends State<ModerationScreen> {
 
     try {
       final rule = await widget.api.fetchRule();
+      await _ruleCache.save(rule.toJson());
       if (!mounted) return;
-      target
-        ..threshold = rule.threshold
-        ..sampleInterval = rule.sampleInterval;
+      await _applyRule(rule, target);
+      if (!mounted) return;
       setState(() {
         _rule = rule;
         _syncingRule = false;
+        _usingCachedRule = false;
       });
-
-      // A parent can pause monitoring for the whole family. Stop the sampler
-      // immediately when this device receives the paused rule (including on
-      // the 60-second poll).
-      if (rule.isPaused && target.isRunning) {
-        await target.stop();
-        if (!mounted) return;
-        setState(() => _monitoring = false);
-      }
 
       if (rule.needsAcknowledgement) {
         try {
           final acknowledged = await widget.api.acknowledgeRule(rule.version);
+          await _ruleCache.save(acknowledged.toJson());
           if (!mounted) return;
           setState(() => _rule = acknowledged);
         } on ApiException catch (error) {
@@ -141,22 +153,132 @@ class _ModerationScreenState extends State<ModerationScreen> {
         }
       }
     } on ApiException catch (error) {
+      if (error.isUnauthorized) {
+        if (!mounted) return;
+        setState(() {
+          _syncingRule = false;
+          _ruleError = error.message;
+        });
+        await _handleUnpaired();
+        return;
+      }
+      final cached = await _readCachedRule();
       if (!mounted) return;
-      setState(() {
-        _syncingRule = false;
-        _ruleError = error.message;
-      });
-      if (error.isUnauthorized) await _handleUnpaired();
+      if (cached != null) {
+        await _applyRule(cached, target);
+        if (!mounted) return;
+        setState(() {
+          _rule = cached;
+          _syncingRule = false;
+          _usingCachedRule = true;
+          _ruleError = 'Offline — using the last saved settings.';
+        });
+      } else {
+        setState(() {
+          _syncingRule = false;
+          _ruleError = error.message;
+        });
+      }
     } catch (_) {
+      final cached = await _readCachedRule();
       if (!mounted) return;
+      if (cached != null) {
+        await _applyRule(cached, target);
+        if (!mounted) return;
+        setState(() {
+          _rule = cached;
+          _syncingRule = false;
+          _usingCachedRule = true;
+          _ruleError = 'Offline — using the last saved settings.';
+        });
+      } else {
+        setState(() {
+          _syncingRule = false;
+          _ruleError = 'Could not load the monitoring settings.';
+        });
+      }
+    }
+  }
+
+  Future<MonitoringRule?> _readCachedRule() async {
+    try {
+      final cached = await _ruleCache.load();
+      if (cached == null) return null;
+      return MonitoringRule.fromJson(cached.payload);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _applyRule(MonitoringRule rule, MonitorController target) async {
+    target
+      ..threshold = rule.threshold
+      ..sampleInterval = rule.sampleInterval;
+
+    // A parent can pause monitoring for the whole family. Stop the sampler
+    // immediately when this device receives the paused rule (including on
+    // the 60-second poll or when replaying a cached rule).
+    if (rule.isPaused && target.isRunning) {
+      await target.stop();
+      if (!mounted) return;
+      setState(() => _monitoring = false);
+    }
+  }
+
+  /// Replays persisted events. Failures stay queued with a short backoff.
+  Future<QueueFlushResult?> _flushEvents() async {
+    final queue = _eventQueue;
+    if (_flushingEvents) return null;
+    _flushingEvents = true;
+    try {
+      final result = await queue.flush(
+        upload: widget.api.submitEventBody,
+        stopOnError: (error) =>
+            error is ApiException && error.isUnauthorized,
+      );
+      if (result.stopped) await _handleUnpaired();
+      if (!mounted) return result;
       setState(() {
-        _syncingRule = false;
-        _ruleError = 'Could not load the monitoring settings.';
+        _pendingEvents = result.remaining;
+        if (result.sent > 0) {
+          _reported += result.sent;
+          _reportFailed = false;
+          _reportNote = result.remaining > 0
+              ? '${result.remaining} report(s) still waiting to sync.'
+              : 'Last report sent to your parent.';
+        } else if (result.failed > 0 || result.remaining > 0) {
+          _reportFailed = true;
+          _reportNote = result.remaining > 0
+              ? '${result.remaining} report(s) saved on this device. '
+                  'We’ll send them automatically.'
+              : null;
+        }
       });
+      return result;
+    } catch (_) {
+      var pending = _pendingEvents;
+      try {
+        pending = await queue.pendingCount();
+      } catch (_) {
+        // Keep the last known count if storage itself is unavailable.
+      }
+      if (!mounted) return null;
+      setState(() {
+        _pendingEvents = pending;
+        _reportFailed = true;
+        _reportNote = 'Reports are saved on this device until the connection '
+            'is available again.';
+      });
+      return null;
+    } finally {
+      _flushingEvents = false;
     }
   }
 
   Future<void> _handleUnpaired() async {
+    // Never leave queued events or a stale rule behind for a different child.
+    await _eventQueue.clear();
+    await _ruleCache.clear();
     await widget.session.clear();
     widget.api.credential = null;
     await _controller?.stop();
@@ -179,42 +301,32 @@ class _ModerationScreenState extends State<ModerationScreen> {
     showUnsafeWarning(context, score: result.unsafeProbability);
   }
 
-  /// Sends one flagged frame to the backend so the parent gets an alert.
+  /// Persists one flagged frame first, then tries to send it. If the device is
+  /// offline the queued event is retried automatically by [_flushEvents].
   Future<void> _report(ModerationResult result) async {
     try {
-      await widget.api.submitEvent(
-        eventId: _uuid.v4(),
-        category: 'sexual',
-        riskLevel: _riskLevel(result.unsafeProbability),
-        decisionReason: 'visual',
-        probability: result.unsafeProbability,
-        threshold: _controller?.threshold ?? ModerationConfig.unsafeThreshold,
-        warningShown: true,
-        details: {
+      await _eventQueue.enqueue(<String, dynamic>{
+        'event_id': _uuid.v4(),
+        'occurred_at': DateTime.now().toUtc().toIso8601String(),
+        'category': 'sexual',
+        'risk_level': _riskLevel(result.unsafeProbability),
+        'probability': result.unsafeProbability,
+        'threshold': _controller?.threshold ?? ModerationConfig.unsafeThreshold,
+        'decision_reason': 'visual',
+        'warning_shown': true,
+        'details': <String, dynamic>{
           'model': 'moderator_int8',
           'label': result.label,
           'inference_ms': result.elapsed.inMilliseconds,
           'device': widget.session.deviceName,
         },
-      );
-      if (!mounted) return;
-      setState(() {
-        _reported++;
-        _reportFailed = false;
-        _reportNote = 'Last report sent to your parent.';
       });
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _reportFailed = true;
-        _reportNote = error.message;
-      });
-      if (error.isUnauthorized) await _handleUnpaired();
+      await _flushEvents();
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _reportFailed = true;
-        _reportNote = 'Could not reach your parent right now.';
+        _reportNote = 'Could not save the report on this device.';
       });
     }
   }
@@ -297,8 +409,21 @@ class _ModerationScreenState extends State<ModerationScreen> {
             rule: rule,
             syncing: _syncingRule,
             error: _ruleError,
+            pendingEvents: _pendingEvents,
+            usingCachedRule: _usingCachedRule,
             onRefresh: _syncingRule ? null : () => _syncRule(),
           ),
+          if (_ruleError != null || _pendingEvents > 0) ...[
+            const SizedBox(height: 12),
+            _OfflineBanner(
+              message: _ruleError ?? 'Connection restored — sending reports.',
+              pending: _pendingEvents,
+              onRetry: () {
+                if (!_syncingRule) unawaited(_syncRule());
+                unawaited(_flushEvents());
+              },
+            ),
+          ],
           const SizedBox(height: 16),
           _ConfigCard(
             threshold: _controller?.threshold ?? ModerationConfig.unsafeThreshold,
@@ -376,6 +501,8 @@ class _ConnectionCard extends StatelessWidget {
     required this.rule,
     required this.syncing,
     required this.error,
+    required this.pendingEvents,
+    required this.usingCachedRule,
     required this.onRefresh,
   });
 
@@ -383,6 +510,8 @@ class _ConnectionCard extends StatelessWidget {
   final MonitoringRule? rule;
   final bool syncing;
   final String? error;
+  final int pendingEvents;
+  final bool usingCachedRule;
   final VoidCallback? onRefresh;
 
   @override
@@ -447,24 +576,31 @@ class _ConnectionCard extends StatelessWidget {
                       : const Color(0xFFB45309),
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  rule == null
-                      ? 'Not synced yet'
-                      : 'Rule v${rule.version} ${synced ? 'applied' : 'pending'}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: synced
-                        ? const Color(0xFF15803D)
-                        : const Color(0xFFB45309),
+                Expanded(
+                  child: Text(
+                    rule == null
+                        ? 'Not synced yet'
+                        : usingCachedRule
+                            ? 'Rule v${rule.version} saved on this device'
+                            : 'Rule v${rule.version} ${synced ? 'applied' : 'pending'}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: synced
+                          ? const Color(0xFF15803D)
+                          : const Color(0xFFB45309),
+                    ),
                   ),
                 ),
-                if (rule != null && rule.monitoredPackages.isNotEmpty) ...[
-                  const Spacer(),
+                if (pendingEvents > 0)
+                  Text(
+                    '$pendingEvents queued',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                if (rule != null && rule.monitoredPackages.isNotEmpty)
                   Text(
                     '${rule.monitoredPackages.length} apps',
                     style: const TextStyle(fontSize: 11),
                   ),
-                ],
               ],
             ),
             if (error != null) ...[
@@ -479,6 +615,52 @@ class _ConnectionCard extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner({
+    required this.message,
+    required this.pending,
+    required this.onRetry,
+  });
+
+  final String message;
+  final int pending;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = pending > 0
+        ? '$message $pending report${pending == 1 ? '' : 's'} waiting to sync.'
+        : message;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        border: Border.all(color: const Color(0xFFFED7AA)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_off_outlined,
+              size: 18, color: Color(0xFFB45309)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              detail,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                color: Color(0xFF9A3412),
+              ),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
       ),
     );
   }

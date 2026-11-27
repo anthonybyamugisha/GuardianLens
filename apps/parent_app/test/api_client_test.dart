@@ -200,6 +200,56 @@ void main() {
     expect(calls, 3);
   });
 
+  test('retries a transient read failure and records the successful sync',
+      () async {
+    var calls = 0;
+    final mock = MockClient((request) async {
+      calls++;
+      if (calls == 1) throw Exception('offline');
+      return http.Response(
+        jsonEncode({'count': 0, 'next': null, 'results': <dynamic>[]}),
+        200,
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local')
+      ..accessToken = 'access'
+      ..retryDelay = Duration.zero;
+
+    final devices = await api.fetchDevices();
+
+    expect(devices, isEmpty);
+    expect(calls, 2);
+    expect(api.syncStatus.isOffline, isFalse);
+    expect(api.syncStatus.lastSuccess, isNotNull);
+  });
+
+  test('reports offline status but keeps the last successful sync time',
+      () async {
+    var online = true;
+    final mock = MockClient((request) async {
+      if (!online) throw Exception('offline');
+      return http.Response(
+        jsonEncode({'count': 0, 'next': null, 'results': <dynamic>[]}),
+        200,
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local')
+      ..accessToken = 'access'
+      ..retryDelay = Duration.zero;
+    await api.fetchDevices();
+    final lastSuccess = api.syncStatus.lastSuccess;
+    online = false;
+
+    await expectLater(
+      api.fetchDevices(),
+      throwsA(isA<ApiException>()),
+    );
+
+    expect(api.syncStatus.isOffline, isTrue);
+    expect(api.syncStatus.error, contains('Could not reach the server'));
+    expect(api.syncStatus.lastSuccess, lastSuccess);
+  });
+
   test('surfaces backend validation messages', () async {
     final mock = MockClient(
       (_) async => http.Response(

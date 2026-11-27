@@ -18,6 +18,9 @@ class DashboardScreen extends StatelessWidget {
     this.alertCount = 0,
     this.deviceName,
     this.deviceLastSeen,
+    this.lastSyncLabel,
+    this.offline = false,
+    this.onRefresh,
     this.recentActivity = const <HistoryEntry>[],
   });
 
@@ -33,6 +36,9 @@ class DashboardScreen extends StatelessWidget {
   final int alertCount;
   final String? deviceName;
   final String? deviceLastSeen;
+  final String? lastSyncLabel;
+  final bool offline;
+  final Future<void> Function()? onRefresh;
   final List<HistoryEntry> recentActivity;
 
   @override
@@ -102,6 +108,14 @@ class DashboardScreen extends StatelessWidget {
               ],
             ),
             SizedBox(height: 20),
+            if (paired && (offline || lastSyncLabel != null))
+              _SyncStatusBanner(
+                label: lastSyncLabel ?? '',
+                offline: offline,
+                onRefresh: onRefresh,
+              ),
+            if (paired && (offline || lastSyncLabel != null))
+              SizedBox(height: 12),
             Expanded(
               child: paired
                   ? SingleChildScrollView(
@@ -141,6 +155,63 @@ class DashboardScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SyncStatusBanner extends StatelessWidget {
+  const _SyncStatusBanner({
+    required this.label,
+    required this.offline,
+    required this.onRefresh,
+  });
+
+  final String label;
+  final bool offline;
+  final Future<void> Function()? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: offline ? context.colors.paleOrangeSurface : context.colors.surfaceFill,
+        borderRadius: BorderRadius.circular(12),
+        border: offline
+            ? Border.all(color: AppColors.warningOrange.withValues(alpha: 0.35))
+            : null,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            offline ? Icons.cloud_off_outlined : Icons.cloud_done_outlined,
+            size: 17,
+            color: offline ? AppColors.warningOrange : AppColors.successGreen,
+          ),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                color: offline ? AppColors.warningOrange : context.colors.textSecondary,
+              ),
+            ),
+          ),
+          if (onRefresh != null)
+            TextButton(
+              onPressed: () async => onRefresh!(),
+              child: Text(
+                'Retry',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryBlue,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

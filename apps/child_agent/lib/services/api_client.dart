@@ -130,21 +130,22 @@ class ChildApiClient {
     Map<String, dynamic> details = const <String, dynamic>{},
     DateTime? occurredAt,
   }) async {
-    await _send(
-      'POST',
-      ApiConfig.eventsPath,
-      body: {
-        'event_id': eventId,
-        'occurred_at': (occurredAt ?? DateTime.now()).toUtc().toIso8601String(),
-        'category': category,
-        'risk_level': riskLevel,
-        'probability': probability,
-        'threshold': threshold,
-        'decision_reason': decisionReason,
-        'warning_shown': warningShown,
-        'details': details,
-      },
-    );
+    await submitEventBody(<String, dynamic>{
+      'event_id': eventId,
+      'occurred_at': (occurredAt ?? DateTime.now()).toUtc().toIso8601String(),
+      'category': category,
+      'risk_level': riskLevel,
+      'probability': probability,
+      'threshold': threshold,
+      'decision_reason': decisionReason,
+      'warning_shown': warningShown,
+      'details': details,
+    });
+  }
+
+  /// Uploads a body built by the offline queue.
+  Future<void> submitEventBody(Map<String, dynamic> body) async {
+    await _send('POST', ApiConfig.eventsPath, body: body);
   }
 
   // ---------------------------------------------------------------------------

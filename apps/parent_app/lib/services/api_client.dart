@@ -4,6 +4,17 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 
+/// Connectivity snapshot exposed to the UI after each successful or failed
+/// network attempt.
+class ApiSyncStatus {
+  const ApiSyncStatus({this.lastSuccess, this.error});
+
+  final DateTime? lastSuccess;
+  final String? error;
+
+  bool get isOffline => error != null;
+}
+
 /// Raised when the backend answers with a non-success status or is unreachable.
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
@@ -30,8 +41,12 @@ class AuthResult {
 /// It owns the JWT pair, adds the `Authorization` header to every request and
 /// transparently refreshes an expired access token once.
 class ApiClient {
-  ApiClient({http.Client? client, String? baseUrl, this.onSessionChanged})
-      : _client = client ?? http.Client(),
+  ApiClient({
+    http.Client? client,
+    String? baseUrl,
+    this.onSessionChanged,
+    this.onSyncStatusChanged,
+  })  : _client = client ?? http.Client(),
         _baseUrl = _normaliseBaseUrl(baseUrl ?? ApiConfig.baseUrl);
 
   final http.Client _client;
@@ -39,6 +54,20 @@ class ApiClient {
 
   /// Called whenever the token pair changes, so the caller can persist it.
   final void Function(String? access, String? refresh)? onSessionChanged;
+
+  /// Called on a successful or failed connection attempt, so the UI can show
+  /// an honest "last synced" state instead of stale data with no context.
+  final void Function(ApiSyncStatus status)? onSyncStatusChanged;
+
+  ApiSyncStatus _syncStatus = const ApiSyncStatus();
+
+  /// Current connectivity snapshot. Read-only for callers.
+  ApiSyncStatus get syncStatus => _syncStatus;
+
+  /// Read requests are retried once after a transient failure. Mutations are
+  /// not retried automatically to avoid duplicate writes.
+  int retryReads = 1;
+  Duration retryDelay = const Duration(milliseconds: 250);
 
   String? _accessToken;
   String? _refreshToken;
@@ -344,11 +373,15 @@ class ApiClient {
     Map<String, String>? query,
     Object? body,
     bool allowRefresh = true,
+    int? retriesRemaining,
   }) async {
     final uri = _uri(path, query);
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
     if (hasSession) headers['Authorization'] = 'Bearer $accessToken';
+
+    final attemptsLeft =
+        retriesRemaining ?? (method == 'GET' ? retryReads : 0);
 
     late http.Response response;
     try {
@@ -357,9 +390,32 @@ class ApiClient {
       final streamed = await _client.send(request);
       response = await http.Response.fromStream(streamed);
     } catch (_) {
-      throw ApiException(
-        0,
-        'Could not reach the server. Check your connection.',
+      if (attemptsLeft > 0) {
+        await Future<void>.delayed(retryDelay);
+        return _send(
+          method,
+          path,
+          query: query,
+          body: body,
+          allowRefresh: allowRefresh,
+          retriesRemaining: attemptsLeft - 1,
+        );
+      }
+      const message = 'Could not reach the server. Check your connection.';
+      _reportSyncFailure(message);
+      throw ApiException(0, message);
+    }
+
+    final decoded = _decode(response);
+    if (response.statusCode >= 500 && attemptsLeft > 0) {
+      await Future<void>.delayed(retryDelay);
+      return _send(
+        method,
+        path,
+        query: query,
+        body: body,
+        allowRefresh: allowRefresh,
+        retriesRemaining: attemptsLeft - 1,
       );
     }
 
@@ -378,11 +434,29 @@ class ApiClient {
       }
     }
 
-    final decoded = _decode(response);
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      _reportSyncSuccess();
       return decoded;
     }
-    throw ApiException(response.statusCode, _errorMessage(response, decoded));
+
+    final message = _errorMessage(response, decoded);
+    if (response.statusCode == 0 || response.statusCode >= 500) {
+      _reportSyncFailure(message);
+    }
+    throw ApiException(response.statusCode, message);
+  }
+
+  void _reportSyncSuccess() {
+    _syncStatus = ApiSyncStatus(lastSuccess: DateTime.now());
+    onSyncStatusChanged?.call(_syncStatus);
+  }
+
+  void _reportSyncFailure(String message) {
+    _syncStatus = ApiSyncStatus(
+      lastSuccess: _syncStatus.lastSuccess,
+      error: message,
+    );
+    onSyncStatusChanged?.call(_syncStatus);
   }
 
   Future<bool> _refresh() async {

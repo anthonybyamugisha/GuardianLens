@@ -52,6 +52,19 @@ class MonitoringRule {
         _ => 'Balanced',
       };
 
+  /// Shape written to the offline rule cache.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'sensitivity': sensitivity,
+        'sample_interval_seconds': sampleIntervalSeconds,
+        'monitored_packages': monitoredPackages,
+        'version': version,
+        'acknowledged_version': acknowledgedVersion,
+        // A cached rule has already been applied locally; an acknowledgement
+        // will be retried when the server is reachable again.
+        'needs_acknowledgement': false,
+        'monitoring_enabled': monitoringEnabled,
+      };
+
   factory MonitoringRule.fromJson(Map<String, dynamic> json) {
     final packages = json['monitored_packages'];
     return MonitoringRule(

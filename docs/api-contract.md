@@ -133,6 +133,20 @@ effect without restarting the app.
 returns `200` instead of `201`. Uploading an event also creates the matching
 alert, which the parent app lists and can mark resolved.
 
+## Offline and resilience
+
+The child writes each event to `SharedPreferences` **before** calling
+`POST /api/events/`. If the request fails, the event stays queued with an
+exponential backoff (30 seconds to 5 minutes) and is replayed automatically.
+Rules are cached too: when `GET /api/device/rule/` is unreachable the child
+keeps applying the last saved rule and shows an offline banner with the number
+of queued reports. Unpairing clears both the queue and the cached rule.
+
+The parent retries failed `GET` requests once (network errors and HTTP 5xx) and
+exposes a `ApiSyncStatus` snapshot to the UI. The dashboard shows the last
+successful sync time, an offline state, and a **Retry** action. No mutation is
+retried automatically, so writes are never duplicated.
+
 ## Email summaries
 
 `email_summary_enabled` controls whether a parent receives a digest;

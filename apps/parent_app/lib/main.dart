@@ -91,7 +91,10 @@ class _AppRootState extends State<AppRoot> {
   late final ApiClient _api = ApiClient(
     client: widget.httpClient,
     onSessionChanged: _persistSession,
+    onSyncStatusChanged: _onSyncStatusChanged,
   );
+
+  ApiSyncStatus _syncStatus = const ApiSyncStatus();
 
   /// True until the saved session has been checked on the first launch.
   bool _restoringSession = true;
@@ -169,6 +172,21 @@ class _AppRootState extends State<AppRoot> {
     _sessionStore.save(
       SessionTokens(access: access!, refresh: refresh ?? ''),
     );
+  }
+
+  void _onSyncStatusChanged(ApiSyncStatus status) {
+    if (!mounted) return;
+    setState(() => _syncStatus = status);
+  }
+
+  String get _lastSyncLabel {
+    final last = _syncStatus.lastSuccess;
+    if (_syncStatus.isOffline) {
+      return last == null
+          ? 'Offline — showing saved information'
+          : 'Offline — last synced ${formatRelativeShort(last)}';
+    }
+    return last == null ? 'Waiting for first sync' : 'Last synced ${formatRelativeShort(last)}';
   }
 
   /// Reopens the last session when the stored tokens are still valid.
@@ -646,6 +664,9 @@ class _AppRootState extends State<AppRoot> {
           alertCount: _alertsToday,
           deviceName: _primaryDevice?.name,
           deviceLastSeen: _primaryDevice?.lastSeenLabel,
+          lastSyncLabel: _lastSyncLabel,
+          offline: _syncStatus.isOffline,
+          onRefresh: _refreshAll,
           recentActivity: _history.take(3).toList(growable: false),
           onAddDevice: () => _go(_Screen.pairing),
           onDevices: () => _go(_Screen.devices),
