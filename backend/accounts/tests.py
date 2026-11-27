@@ -201,6 +201,25 @@ class MeTests(APITestCase):
         self.assertEqual(self.user.first_name, "Joshua Updated")
         self.assertEqual(self.user.phone_number, "+256700000000")
 
+    def test_me_keeps_username_in_sync_with_email(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.patch(
+            "/api/auth/me/",
+            {"email": "  New.Address@Example.com "},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new.address@example.com")
+        self.assertEqual(self.user.username, "new.address@example.com")
+
+        login = self.client.post(
+            "/api/auth/login/",
+            {"username": "new.address@example.com", "password": "passw0rd123"},
+            format="json",
+        )
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+
 
 class ChangePasswordTests(APITestCase):
     def setUp(self):

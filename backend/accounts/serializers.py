@@ -26,6 +26,14 @@ class UserSerializer(serializers.ModelSerializer):
     def validate_email(self, value):
         return value.strip().lower()
 
+    def update(self, instance, validated_data):
+        # Registration uses the email as the username, and login posts the
+        # email as `username`, so keep the two in sync when the email changes.
+        email = validated_data.get("email")
+        if email:
+            instance.username = email
+        return super().update(instance, validated_data)
+
     def get_family(self, obj):
         family = Family.for_user(obj)
         return FamilySerializer(family, context=self.context).data
