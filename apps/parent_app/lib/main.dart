@@ -668,7 +668,7 @@ class _AppRootState extends State<AppRoot> {
           lastSyncLabel: _lastSyncLabel,
           offline: _syncStatus.isOffline,
           onRefresh: _refreshAll,
-          recentActivity: _history.take(3).toList(growable: false),
+          activity: _history,
           onAddDevice: () => _go(_Screen.pairing),
           onDevices: () => _go(_Screen.devices),
           onMonitoring: () => _go(_Screen.monitoring),

@@ -38,6 +38,14 @@ Severity severityFromRisk(String? riskLevel) => switch (riskLevel) {
       _ => Severity.low,
     };
 
+extension SeverityLabel on Severity {
+  String get label => switch (this) {
+        Severity.high => 'High',
+        Severity.medium => 'Medium',
+        Severity.low => 'Low',
+      };
+}
+
 extension SeverityColors on Severity {
   Color get color => switch (this) {
         Severity.high => AppColors.dangerRed,
@@ -53,6 +61,16 @@ extension SeverityColors on Severity {
 }
 
 enum HistoryCategory { alert, activity }
+
+/// Date window used by the dashboard's activity filters and charts.
+enum ActivityRange { all, today, last7Days, last30Days }
+
+String activityRangeLabel(ActivityRange range) => switch (range) {
+      ActivityRange.all => 'All time',
+      ActivityRange.today => 'Today',
+      ActivityRange.last7Days => 'Last 7 days',
+      ActivityRange.last30Days => 'Last 30 days',
+    };
 
 /// Optional, per-app limits applied by the child device.
 ///
@@ -206,6 +224,10 @@ class HistoryEntry {
   final Color accentColor;
   final String? alertId;
 
+  /// Structured fields used by dashboard filters, charts and CSV reports.
+  final Severity severity;
+  final DateTime occurredAt;
+
   const HistoryEntry({
     required this.id,
     required this.app,
@@ -217,6 +239,8 @@ class HistoryEntry {
     required this.icon,
     required this.accentColor,
     this.alertId,
+    required this.severity,
+    required this.occurredAt,
   });
 }
 
@@ -482,6 +506,138 @@ Map<String, Map<String, dynamic>> appControlsFromApps(
 
 List<MonitoredApp> initialApps() => appsFromRule(MonitoringRuleModel.defaults);
 
+/// Filters the activity shown on the dashboard by text, device/app, severity
+/// and date range. Results are newest first so charts and reports agree with
+/// the visible list.
+List<HistoryEntry> filterHistory(
+  Iterable<HistoryEntry> entries, {
+  String query = '',
+  String? app,
+  Severity? severity,
+  ActivityRange range = ActivityRange.all,
+  DateTime? now,
+}) {
+  final needle = query.trim().toLowerCase();
+  final today = now ?? DateTime.now();
+  final start = switch (range) {
+    ActivityRange.all => null,
+    ActivityRange.today => DateTime(today.year, today.month, today.day),
+    ActivityRange.last7Days =>
+      DateTime(today.year, today.month, today.day).subtract(
+        const Duration(days: 6),
+      ),
+    ActivityRange.last30Days =>
+      DateTime(today.year, today.month, today.day).subtract(
+        const Duration(days: 29),
+      ),
+  };
+
+  final filtered = entries.where((entry) {
+    if (app != null && app.isNotEmpty && entry.app != app) return false;
+    if (severity != null && entry.severity != severity) return false;
+    if (start != null && entry.occurredAt.isBefore(start)) return false;
+    if (needle.isEmpty) return true;
+    return entry.app.toLowerCase().contains(needle) ||
+        entry.event.toLowerCase().contains(needle) ||
+        entry.detail.toLowerCase().contains(needle);
+  }).toList();
+  filtered.sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+  return filtered;
+}
+
+/// Device/app labels available in the dashboard filter.
+List<String> distinctActivityApps(Iterable<HistoryEntry> entries) {
+  final apps = <String>{for (final entry in entries) entry.app};
+  final labels = apps.toList()..sort();
+  return labels;
+}
+
+Map<Severity, int> activityBySeverity(Iterable<HistoryEntry> entries) {
+  final counts = <Severity, int>{for (final value in Severity.values) value: 0};
+  for (final entry in entries) {
+    counts[entry.severity] = (counts[entry.severity] ?? 0) + 1;
+  }
+  return counts;
+}
+
+class ActivityDayPoint {
+  const ActivityDayPoint({required this.date, required this.count});
+
+  final DateTime date;
+  final int count;
+
+  String get label => '${_weekdayName(date.weekday)} ${date.day}';
+}
+
+/// Counts per day for the trailing [days] days, including empty days.
+List<ActivityDayPoint> activityByDay(
+  Iterable<HistoryEntry> entries, {
+  int days = 7,
+  DateTime? now,
+}) {
+  final today = now ?? DateTime.now();
+  final start = DateTime(today.year, today.month, today.day);
+  final counts = List<int>.filled(days, 0);
+  for (final entry in entries) {
+    final day = DateTime(
+      entry.occurredAt.year,
+      entry.occurredAt.month,
+      entry.occurredAt.day,
+    );
+    final offset = start.difference(day).inDays;
+    if (offset >= 0 && offset < days) {
+      counts[days - 1 - offset] += 1;
+    }
+  }
+  return [
+    for (var index = 0; index < days; index++)
+      ActivityDayPoint(
+        date: start.subtract(Duration(days: days - 1 - index)),
+        count: counts[index],
+      ),
+  ];
+}
+
+/// CSV export of exactly the rows currently visible in the dashboard.
+String activityCsv(Iterable<HistoryEntry> entries) {
+  final rows = <List<String>>[
+    ['Date', 'Time', 'Device', 'Event', 'Details', 'Severity', 'Category'],
+    for (final entry in entries)
+      [
+        _dateStamp(entry.occurredAt),
+        formatClock(entry.occurredAt),
+        entry.app,
+        entry.event,
+        entry.detail,
+        entry.severity.label,
+        entry.category.name,
+      ],
+  ];
+  return rows.map((row) => row.map(_csvCell).join(',')).join('\r\n');
+}
+
+String _csvCell(String value) {
+  final escaped = value.replaceAll('"', '""');
+  return value.contains(RegExp(r'[",\r\n]')) ? '"$escaped"' : escaped;
+}
+
+String _dateStamp(DateTime value) {
+  final month = value.month.toString().padLeft(2, '0');
+  final day = value.day.toString().padLeft(2, '0');
+  return '${value.year}-$month-$day';
+}
+
+String _weekdayName(int weekday) => switch (weekday) {
+      1 => 'Mon',
+      2 => 'Tue',
+      3 => 'Wed',
+      4 => 'Thu',
+      5 => 'Fri',
+      6 => 'Sat',
+      7 => 'Sun',
+      _ => '',
+    };
+
 AlertItem alertItemFromApi(Map<String, dynamic> json) {
   final category = json['category'] as String?;
   final deviceName = (json['device_name'] as String?)?.trim();
@@ -530,6 +686,8 @@ HistoryEntry historyEntryFromApi(Map<String, dynamic> json) {
     icon: iconForCategory(category),
     accentColor: colorForCategory(category),
     alertId: alertId?.toString(),
+    severity: severity,
+    occurredAt: occurred,
   );
 }
 
