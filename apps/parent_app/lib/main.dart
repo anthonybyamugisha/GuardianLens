@@ -85,7 +85,7 @@ enum _Screen {
   security,
 }
 
-class _AppRootState extends State<AppRoot> {
+class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   static const SessionStore _sessionStore = SessionStore();
 
   late final ApiClient _api = ApiClient(
@@ -161,7 +161,26 @@ class _AppRootState extends State<AppRoot> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restoreSession();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_restoringSession || !_api.hasSession) return;
+
+    // The 7-day window is absolute, so resuming after it expires requires a
+    // fresh login even if the app process was never killed.
+    _sessionStore.isSessionExpired().then((expired) {
+      if (expired && mounted) _signOut();
+    });
   }
 
   void _persistSession(String? access, String? refresh) {
@@ -170,7 +189,11 @@ class _AppRootState extends State<AppRoot> {
       return;
     }
     _sessionStore.save(
-      SessionTokens(access: access!, refresh: refresh ?? ''),
+      SessionTokens(
+        access: access!,
+        refresh: refresh ?? '',
+        expiresAt: DateTime.now().add(SessionStore.sessionLifetime),
+      ),
     );
   }
 
