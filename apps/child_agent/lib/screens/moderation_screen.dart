@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../config/moderation_config.dart';
 import '../models/monitoring_rule.dart';
 import '../services/api_client.dart';
+import '../services/app_control_gate.dart';
 import '../services/device_session.dart';
 import '../services/event_queue.dart';
 import '../services/moderator.dart';
@@ -45,11 +46,19 @@ class _ModerationScreenState extends State<ModerationScreen> {
   MonitorController? _controller;
   Timer? _ruleTimer;
   Timer? _retryTimer;
+  Timer? _controlTimer;
 
   final EventQueue _eventQueue = EventQueue();
   final RuleCache _ruleCache = RuleCache();
+  final AppControlGate _appControlGate = AppControlGate();
   bool _flushingEvents = false;
+  bool _enforcingControls = false;
   int _pendingEvents = 0;
+
+  /// Last time sampled screen time was counted against the app controls.
+  DateTime? _lastControlTick;
+  bool _controlBlocked = false;
+  String? _controlNote;
 
   MonitoringRule? _rule;
   bool _syncingRule = false;
@@ -75,6 +84,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
   void dispose() {
     _ruleTimer?.cancel();
     _retryTimer?.cancel();
+    _controlTimer?.cancel();
     _controller?.stop();
     _classifier?.dispose();
     super.dispose();
@@ -108,6 +118,12 @@ class _ModerationScreenState extends State<ModerationScreen> {
         const Duration(seconds: 20),
         (_) => _flushEvents(),
       );
+      // Schedules and daily limits are checked even while protection is
+      // stopped so a new window is picked up without waiting for a rule poll.
+      _controlTimer ??= Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => _enforceAppControls(),
+      );
       unawaited(_flushEvents());
     } catch (error) {
       if (!mounted) return;
@@ -138,6 +154,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
         _syncingRule = false;
         _usingCachedRule = false;
       });
+      await _enforceAppControls();
+      if (!mounted) return;
 
       if (rule.needsAcknowledgement) {
         try {
@@ -173,6 +191,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
           _usingCachedRule = true;
           _ruleError = 'Offline — using the last saved settings.';
         });
+        await _enforceAppControls();
+        if (!mounted) return;
       } else {
         setState(() {
           _syncingRule = false;
@@ -191,6 +211,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
           _usingCachedRule = true;
           _ruleError = 'Offline — using the last saved settings.';
         });
+        await _enforceAppControls();
+        if (!mounted) return;
       } else {
         setState(() {
           _syncingRule = false;
@@ -222,6 +244,85 @@ class _ModerationScreenState extends State<ModerationScreen> {
       await target.stop();
       if (!mounted) return;
       setState(() => _monitoring = false);
+      _lastControlTick = null;
+    }
+  }
+
+  /// Android can identify the foreground app when Usage access was granted.
+  /// Desktop previews and denied permission simply fall back to conservative
+  /// accounting in [AppControlGate].
+  Future<String?> _foregroundPackage() async {
+    final controller = _controller;
+    if (controller == null) return null;
+    try {
+      return await controller.foregroundPackage();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Counts sampled time since the previous check against the current rule.
+  Future<void> _recordControlTime({
+    String? package,
+    DateTime? now,
+  }) async {
+    final rule = _rule;
+    final previous = _lastControlTick;
+    final current = now ?? DateTime.now();
+    if (rule == null || !_monitoring || previous == null) {
+      _lastControlTick = current;
+      return;
+    }
+    final elapsed = current.difference(previous);
+    if (elapsed.inSeconds > 0) {
+      await _appControlGate.record(
+        rule,
+        elapsed,
+        package: package,
+        now: current,
+      );
+    }
+    _lastControlTick = current;
+  }
+
+  /// Re-checks the parent's app windows and daily limits, stopping protection
+  /// when the current time or usage budget is outside them.
+  Future<void> _enforceAppControls() async {
+    if (_enforcingControls) return;
+    _enforcingControls = true;
+    try {
+      final rule = _rule;
+      if (rule == null) return;
+      final now = DateTime.now();
+      final package = await _foregroundPackage();
+      if (!mounted) return;
+
+      await _recordControlTime(package: package, now: now);
+      if (!mounted) return;
+
+      final decision = await _appControlGate.check(
+        rule,
+        package: package,
+        now: now,
+      );
+      if (!mounted) return;
+      setState(() {
+        _controlBlocked = !decision.allowed;
+        _controlNote = decision.allowed ? null : decision.reason;
+      });
+
+      if (!decision.allowed && _monitoring) {
+        await _controller?.stop();
+        if (!mounted) return;
+        setState(() => _monitoring = false);
+        _lastControlTick = null;
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _controlNote =
+          'Could not check your app schedule. Using the last saved settings.');
+    } finally {
+      _enforcingControls = false;
     }
   }
 
@@ -276,13 +377,21 @@ class _ModerationScreenState extends State<ModerationScreen> {
   }
 
   Future<void> _handleUnpaired() async {
-    // Never leave queued events or a stale rule behind for a different child.
+    // Never leave queued events, app usage or a stale rule behind for another
+    // child who pairs this device later.
+    _controlTimer?.cancel();
     await _eventQueue.clear();
     await _ruleCache.clear();
+    await _appControlGate.clear();
     await widget.session.clear();
     widget.api.credential = null;
     await _controller?.stop();
     if (!mounted) return;
+    setState(() {
+      _lastControlTick = null;
+      _controlBlocked = false;
+      _controlNote = null;
+    });
     widget.onUnpaired();
   }
 
@@ -352,14 +461,29 @@ class _ModerationScreenState extends State<ModerationScreen> {
       return;
     }
     if (_monitoring) {
+      await _recordControlTime(package: await _foregroundPackage());
       await controller.stop();
       if (!mounted) return;
       setState(() => _monitoring = false);
+      _lastControlTick = null;
       return;
+    }
+    if (_controlBlocked ||
+        (_rule != null && _rule!.appControls.isNotEmpty)) {
+      // A window can close between timer ticks; always re-check before start.
+      await _enforceAppControls();
+      if (!mounted) return;
+      if (_controlBlocked) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_controlNote ?? 'Your parent set an app schedule.')),
+        );
+        return;
+      }
     }
     final started = await controller.start();
     if (!mounted) return;
     setState(() => _monitoring = started);
+    _lastControlTick = started ? DateTime.now() : null;
     if (!started) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Screen-capture permission was denied.')),
@@ -431,11 +555,22 @@ class _ModerationScreenState extends State<ModerationScreen> {
                 _controller?.sampleInterval ?? ModerationConfig.sampleInterval,
             sensitivity: rule?.sensitivityLabel,
           ),
+          if (rule != null && rule.appControls.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _AppControlsCard(
+              explanations: rule.controlExplanations,
+              status: _controlNote,
+              blocked: _controlBlocked,
+              onUsageAccess: () => unawaited(_controller?.openUsageAccess()),
+            ),
+          ],
           const SizedBox(height: 20),
           FilledButton.icon(
-            onPressed: ready && !paused ? _toggleMonitoring : null,
+            onPressed: ready && !paused && !_controlBlocked
+                ? _toggleMonitoring
+                : null,
             icon: Icon(
-              paused
+              paused || _controlBlocked
                   ? Icons.pause_circle_outline
                   : _monitoring
                       ? Icons.stop
@@ -444,9 +579,11 @@ class _ModerationScreenState extends State<ModerationScreen> {
             label: Text(
               paused
                   ? 'Paused by parent'
-                  : _monitoring
-                      ? 'Stop protection'
-                      : 'Start protection',
+                  : _controlBlocked
+                      ? 'Paused by schedule'
+                      : _monitoring
+                          ? 'Stop protection'
+                          : 'Start protection',
             ),
           ),
           const SizedBox(height: 12),
@@ -718,6 +855,92 @@ class _StatusCard extends StatelessWidget {
         leading: Icon(icon, color: color, size: 36),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(subtitle),
+      ),
+    );
+  }
+}
+
+class _AppControlsCard extends StatelessWidget {
+  const _AppControlsCard({
+    required this.explanations,
+    required this.status,
+    required this.blocked,
+    required this.onUsageAccess,
+  });
+
+  final List<String> explanations;
+  final String? status;
+  final bool blocked;
+  final VoidCallback onUsageAccess;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('App schedule & limits',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            if (explanations.isEmpty)
+              const Text(
+                'No per-app schedule or daily limit is set.',
+                style: TextStyle(fontSize: 12),
+              )
+            else
+              for (final explanation in explanations)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.schedule,
+                          size: 14, color: Color(0xFF2563EB)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          explanation,
+                          style: const TextStyle(fontSize: 12, height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            if (status != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: blocked
+                      ? const Color(0xFFFFF7ED)
+                      : const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  status!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: blocked
+                        ? const Color(0xFF9A3412)
+                        : const Color(0xFF15803D),
+                  ),
+                ),
+              ),
+            ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onUsageAccess,
+                icon: const Icon(Icons.tune_outlined, size: 15),
+                label: const Text('Allow usage access for exact app limits'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

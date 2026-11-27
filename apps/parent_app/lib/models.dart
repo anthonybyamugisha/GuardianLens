@@ -54,6 +54,69 @@ extension SeverityColors on Severity {
 
 enum HistoryCategory { alert, activity }
 
+/// Optional, per-app limits applied by the child device.
+///
+/// Times are minutes from midnight (0–1440). `null` means "any time" or
+/// "no daily limit"; the backend validates the same shape.
+class AppControl {
+  const AppControl({
+    this.startMinute,
+    this.endMinute,
+    this.dailyLimitMinutes,
+  });
+
+  final int? startMinute;
+  final int? endMinute;
+  final int? dailyLimitMinutes;
+
+  bool get hasWindow => startMinute != null && endMinute != null;
+  bool get hasLimit => dailyLimitMinutes != null;
+  bool get isEmpty => !hasWindow && !hasLimit;
+
+  String get summary {
+    final parts = <String>[];
+    if (hasWindow) {
+      parts.add('${_formatMinute(startMinute!)}–${_formatMinute(endMinute!)}');
+    }
+    if (hasLimit) {
+      parts.add('${_formatMinutes(dailyLimitMinutes!)}/day');
+    }
+    return parts.join(' · ');
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        if (hasWindow) ...{
+          'start_minute': startMinute,
+          'end_minute': endMinute,
+        },
+        if (hasLimit) 'daily_limit_minutes': dailyLimitMinutes,
+      };
+
+  factory AppControl.fromJson(Map<String, dynamic> json) {
+    return AppControl(
+      startMinute: _asInt(json['start_minute']),
+      endMinute: _asInt(json['end_minute']),
+      dailyLimitMinutes: _asInt(json['daily_limit_minutes']),
+    );
+  }
+
+  static String _formatMinute(int minute) {
+    final hour = minute ~/ 60;
+    final padded = (minute % 60).toString().padLeft(2, '0');
+    final suffix = hour >= 12 ? 'PM' : 'AM';
+    final display = hour % 12 == 0 ? 12 : hour % 12;
+    return '$display:$padded $suffix';
+  }
+
+  static String _formatMinutes(int minutes) {
+    final hours = minutes ~/ 60;
+    final remainder = minutes % 60;
+    if (hours == 0) return '${remainder}m';
+    if (remainder == 0) return '${hours}h';
+    return '${hours}h ${remainder}m';
+  }
+}
+
 class MonitoredApp {
   final String name;
   final String description;
@@ -65,6 +128,9 @@ class MonitoredApp {
   /// Backend package identifier (`com.google.android.youtube`, ...).
   final String? packageId;
 
+  /// Optional allowed window and daily monitoring limit for this app.
+  final AppControl control;
+
   const MonitoredApp({
     required this.name,
     required this.description,
@@ -73,6 +139,7 @@ class MonitoredApp {
     required this.accentColor,
     required this.icon,
     this.packageId,
+    this.control = const AppControl(),
   });
 
   MonitoredApp copyWith({
@@ -80,6 +147,7 @@ class MonitoredApp {
     String? description,
     bool? enabled,
     Sensitivity? sensitivity,
+    AppControl? control,
   }) {
     return MonitoredApp(
       name: name ?? this.name,
@@ -89,6 +157,7 @@ class MonitoredApp {
       accentColor: accentColor,
       icon: icon,
       packageId: packageId,
+      control: control ?? this.control,
     );
   }
 }
@@ -222,6 +291,8 @@ class MonitoringRuleModel {
     required this.version,
     required this.acknowledgedVersion,
     required this.needsAcknowledgement,
+    this.appControls = const <String, AppControl>{},
+    this.controlExplanations = const <String>[],
   });
 
   final Sensitivity sensitivity;
@@ -230,6 +301,8 @@ class MonitoringRuleModel {
   final int version;
   final int acknowledgedVersion;
   final bool needsAcknowledgement;
+  final Map<String, AppControl> appControls;
+  final List<String> controlExplanations;
 
   static const MonitoringRuleModel defaults = MonitoringRuleModel(
     sensitivity: Sensitivity.balanced,
@@ -242,6 +315,8 @@ class MonitoringRuleModel {
 
   factory MonitoringRuleModel.fromJson(Map<String, dynamic> json) {
     final packages = json['monitored_packages'];
+    final controls = json['app_controls'];
+    final explanations = json['control_explanations'];
     return MonitoringRuleModel(
       sensitivity: sensitivityFromApi(json['sensitivity'] as String?),
       sampleIntervalSeconds: _asInt(json['sample_interval_seconds']) ?? 7,
@@ -251,6 +326,20 @@ class MonitoringRuleModel {
       version: _asInt(json['version']) ?? 1,
       acknowledgedVersion: _asInt(json['acknowledged_version']) ?? 0,
       needsAcknowledgement: json['needs_acknowledgement'] == true,
+      appControls: controls is Map
+          ? {
+              for (final entry in controls.entries)
+                if (entry.key is String)
+                  entry.key as String: entry.value is Map
+                      ? AppControl.fromJson(
+                          Map<String, dynamic>.from(entry.value as Map),
+                        )
+                      : const AppControl(),
+            }
+          : const <String, AppControl>{},
+      controlExplanations: explanations is List
+          ? explanations.whereType<String>().toList(growable: false)
+          : const <String>[],
     );
   }
 }
@@ -331,6 +420,7 @@ List<MonitoredApp> appsFromRule(MonitoringRuleModel? rule) {
         accentColor: info.accentColor,
         icon: info.icon,
         packageId: info.packageId,
+        control: rule?.appControls[info.packageId] ?? const AppControl(),
       ),
   ];
 
@@ -345,6 +435,7 @@ List<MonitoredApp> appsFromRule(MonitoringRuleModel? rule) {
         accentColor: AppColors.primaryBlueLight,
         icon: Icons.apps,
         packageId: package,
+        control: rule?.appControls[package] ?? const AppControl(),
       ),
     );
   }
@@ -375,6 +466,19 @@ List<String> packagesFromApps(Iterable<MonitoredApp> apps) => [
         if (app.enabled)
           app.packageId ?? app.name.trim().toLowerCase().replaceAll(' ', '_'),
     ];
+
+/// Only enabled apps with at least one restriction are sent to the backend.
+Map<String, Map<String, dynamic>> appControlsFromApps(
+  Iterable<MonitoredApp> apps,
+) {
+  final controls = <String, Map<String, dynamic>>{};
+  for (final app in apps) {
+    if (!app.enabled || app.control.isEmpty) continue;
+    final package = app.packageId ?? app.name.trim().toLowerCase().replaceAll(' ', '_');
+    if (package.isNotEmpty) controls[package] = app.control.toJson();
+  }
+  return controls;
+}
 
 List<MonitoredApp> initialApps() => appsFromRule(MonitoringRuleModel.defaults);
 

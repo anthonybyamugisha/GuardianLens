@@ -273,6 +273,7 @@ class ApiClient {
     String? sensitivity,
     int? sampleIntervalSeconds,
     List<String>? monitoredPackages,
+    Map<String, Map<String, dynamic>>? appControls,
   }) async {
     final body = <String, dynamic>{};
     if (sensitivity != null) body['sensitivity'] = sensitivity;
@@ -281,6 +282,9 @@ class ApiClient {
     }
     if (monitoredPackages != null) {
       body['monitored_packages'] = monitoredPackages;
+    }
+    if (appControls != null) {
+      body['app_controls'] = appControls;
     }
     final data = await _send(
       'PATCH',

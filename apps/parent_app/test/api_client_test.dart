@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:parent_app/models.dart';
 import 'package:parent_app/services/api_client.dart';
+import 'package:parent_app/theme.dart';
 
 void main() {
   test('login stores the JWT pair and returns the user', () async {
@@ -175,6 +177,84 @@ void main() {
       'com.example.custom',
     ]));
     expect(packagesFromApps(apps), isNot(contains('com.discord')));
+  });
+
+  test('app controls survive a rule round trip and reach the payload', () async {
+    final rule = MonitoringRuleModel.fromJson({
+      'sensitivity': 'standard',
+      'sample_interval_seconds': 7,
+      'monitored_packages': ['com.google.android.youtube'],
+      'app_controls': {
+        'com.google.android.youtube': {
+          'start_minute': 16 * 60,
+          'end_minute': 20 * 60,
+          'daily_limit_minutes': 90,
+        },
+      },
+      'control_explanations': [
+        'com.google.android.youtube: checks this app from 4:00 PM to 8:00 PM.',
+      ],
+      'version': 2,
+      'acknowledged_version': 2,
+      'needs_acknowledgement': false,
+    });
+    final apps = appsFromRule(rule);
+    final youtube = apps.firstWhere((app) => app.name == 'YouTube');
+
+    expect(youtube.control.summary, '4:00 PM–8:00 PM · 1h 30m/day');
+    expect(rule.controlExplanations, hasLength(1));
+    expect(appControlsFromApps(apps), {
+      'com.google.android.youtube': {
+        'start_minute': 960,
+        'end_minute': 1200,
+        'daily_limit_minutes': 90,
+      },
+    });
+
+    late http.Request captured;
+    final mock = MockClient((request) async {
+      captured = request;
+      return http.Response(
+        jsonEncode({'version': 3}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local');
+    await api.updateRule(
+      4,
+      sensitivity: 'standard',
+      monitoredPackages: ['com.google.android.youtube'],
+      appControls: appControlsFromApps(apps),
+    );
+
+    final body = jsonDecode(captured.body) as Map<String, dynamic>;
+    expect(captured.method, 'PATCH');
+    expect(body['app_controls'], isA<Map<String, dynamic>>());
+    expect(
+      (body['app_controls'] as Map<String, dynamic>)['com.google.android.youtube'],
+      {'start_minute': 960, 'end_minute': 1200, 'daily_limit_minutes': 90},
+    );
+  });
+
+  test('app controls skip disabled and unrestricted apps', () {
+    const restricted = MonitoredApp(
+      name: 'YouTube',
+      description: 'Videos',
+      enabled: true,
+      sensitivity: Sensitivity.balanced,
+      accentColor: AppColors.primaryBlue,
+      icon: Icons.play_arrow,
+      packageId: 'com.youtube',
+      control: AppControl(dailyLimitMinutes: 30),
+    );
+    final controls = appControlsFromApps([
+      restricted,
+      restricted.copyWith(enabled: false),
+      restricted.copyWith(control: const AppControl()),
+    ]);
+
+    expect(controls, {'com.youtube': {'daily_limit_minutes': 30}});
   });
 
   test('refreshes an expired access token and retries once', () async {

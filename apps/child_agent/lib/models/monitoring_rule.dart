@@ -1,5 +1,36 @@
 import '../config/moderation_config.dart';
 
+/// Allowed window and daily monitoring budget for one app.
+class AppControl {
+  const AppControl({
+    this.startMinute,
+    this.endMinute,
+    this.dailyLimitMinutes,
+  });
+
+  final int? startMinute;
+  final int? endMinute;
+  final int? dailyLimitMinutes;
+
+  bool get hasWindow => startMinute != null && endMinute != null;
+  bool get hasLimit => dailyLimitMinutes != null;
+  bool get isEmpty => !hasWindow && !hasLimit;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        if (hasWindow) ...{
+          'start_minute': startMinute,
+          'end_minute': endMinute,
+        },
+        if (hasLimit) 'daily_limit_minutes': dailyLimitMinutes,
+      };
+
+  factory AppControl.fromJson(Map<String, dynamic> json) => AppControl(
+        startMinute: MonitoringRule._asInt(json['start_minute']),
+        endMinute: MonitoringRule._asInt(json['end_minute']),
+        dailyLimitMinutes: MonitoringRule._asInt(json['daily_limit_minutes']),
+      );
+}
+
 /// The monitoring rule the parent configured for this device.
 class MonitoringRule {
   const MonitoringRule({
@@ -10,6 +41,8 @@ class MonitoringRule {
     required this.acknowledgedVersion,
     required this.needsAcknowledgement,
     required this.monitoringEnabled,
+    this.appControls = const <String, AppControl>{},
+    this.controlExplanations = const <String>[],
   });
 
   final String sensitivity;
@@ -19,6 +52,8 @@ class MonitoringRule {
   final int acknowledgedVersion;
   final bool needsAcknowledgement;
   final bool monitoringEnabled;
+  final Map<String, AppControl> appControls;
+  final List<String> controlExplanations;
 
   bool get isPaused => !monitoringEnabled;
 
@@ -63,10 +98,16 @@ class MonitoringRule {
         // will be retried when the server is reachable again.
         'needs_acknowledgement': false,
         'monitoring_enabled': monitoringEnabled,
+        'app_controls': appControls.map(
+          (package, control) => MapEntry(package, control.toJson()),
+        ),
+        'control_explanations': controlExplanations,
       };
 
   factory MonitoringRule.fromJson(Map<String, dynamic> json) {
     final packages = json['monitored_packages'];
+    final controls = json['app_controls'];
+    final explanations = json['control_explanations'];
     return MonitoringRule(
       sensitivity: (json['sensitivity'] as String?) ?? 'standard',
       sampleIntervalSeconds: _asInt(json['sample_interval_seconds']) ?? 7,
@@ -78,6 +119,20 @@ class MonitoringRule {
       needsAcknowledgement: json['needs_acknowledgement'] == true,
       // Older backend responses predate this field; assume monitoring is on.
       monitoringEnabled: json['monitoring_enabled'] != false,
+      appControls: controls is Map
+          ? {
+              for (final entry in controls.entries)
+                if (entry.key is String)
+                  entry.key as String: entry.value is Map
+                      ? AppControl.fromJson(
+                          Map<String, dynamic>.from(entry.value as Map),
+                        )
+                      : const AppControl(),
+            }
+          : const <String, AppControl>{},
+      controlExplanations: explanations is List
+          ? explanations.whereType<String>().toList(growable: false)
+          : const <String>[],
     );
   }
 

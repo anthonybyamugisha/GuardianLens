@@ -17,6 +17,7 @@ class MonitoringScreen extends StatefulWidget {
     this.onRefresh,
     this.ruleVersion,
     this.ruleSynced = false,
+    this.controlExplanations = const <String>[],
   });
 
   final List<MonitoredApp> apps;
@@ -28,6 +29,7 @@ class MonitoringScreen extends StatefulWidget {
   final Future<void> Function()? onRefresh;
   final int? ruleVersion;
   final bool ruleSynced;
+  final List<String> controlExplanations;
 
   @override
   State<MonitoringScreen> createState() => _MonitoringScreenState();
@@ -185,6 +187,53 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
               ),
             ),
           ],
+          if (widget.controlExplanations.isNotEmpty) ...[
+            SizedBox(height: 12),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Container(
+                width: double.infinity,
+                padding: EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: context.colors.blueSurface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.info_outline,
+                            size: 14, color: AppColors.primaryBlueLight),
+                        SizedBox(width: 6),
+                        Text(
+                          'How your rules read',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: context.colors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 6),
+                    for (final explanation in widget.controlExplanations)
+                      Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          explanation,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.4,
+                            color: context.colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (widget.error != null)
             Padding(
               padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -244,6 +293,17 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 12, color: context.colors.textFaint),
                               ),
+                              if (!app.control.isEmpty) ...[
+                                SizedBox(height: 4),
+                                Text(
+                                  app.control.summary,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primaryBlueLight,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),

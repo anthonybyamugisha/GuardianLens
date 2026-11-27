@@ -60,6 +60,75 @@ class MonitoringRuleModelTests(TestCase):
             ["com.google.android.youtube", "com.instagram.android"],
         )
 
+    def test_app_controls_are_cleaned_and_explained(self):
+        package = "com.google.android.youtube"
+        rule = MonitoringRule(
+            device=self.device,
+            monitored_packages=[f" {package} "],
+            app_controls={
+                package: {
+                    "start_minute": 16 * 60,
+                    "end_minute": 20 * 60,
+                    "daily_limit_minutes": 120,
+                },
+            },
+        )
+        rule.clean()
+
+        self.assertEqual(rule.monitored_packages, [package])
+        self.assertEqual(
+            rule.app_controls,
+            {
+                package: {
+                    "start_minute": 960,
+                    "end_minute": 1200,
+                    "daily_limit_minutes": 120,
+                }
+            },
+        )
+        self.assertEqual(
+            rule.control_explanations,
+            [
+                f"{package}: checks this app from 4:00 PM to 8:00 PM; "
+                "pauses after 2 hours a day."
+            ],
+        )
+
+    def test_stale_app_controls_are_dropped(self):
+        rule = MonitoringRule(
+            device=self.device,
+            monitored_packages=["com.instagram.android"],
+            app_controls={
+                "com.google.android.youtube": {"daily_limit_minutes": 30},
+                "com.instagram.android": {"daily_limit_minutes": 60},
+            },
+        )
+        rule.clean()
+
+        self.assertEqual(
+            rule.app_controls,
+            {"com.instagram.android": {"daily_limit_minutes": 60}},
+        )
+
+    def test_app_controls_reject_invalid_values(self):
+        package = "com.google.android.youtube"
+        bad_controls = (
+            {package: "30"},
+            {package: {"start_minute": 1200}},
+            {package: {"start_minute": 960, "end_minute": 960}},
+            {package: {"daily_limit_minutes": 0}},
+            {package: {"daily_limit_minutes": True}},
+        )
+        for controls in bad_controls:
+            with self.subTest(controls=controls):
+                rule = MonitoringRule(
+                    device=self.device,
+                    monitored_packages=[package],
+                    app_controls=controls,
+                )
+                with self.assertRaises(ValidationError):
+                    rule.clean()
+
     def test_bump_version_requires_new_acknowledgement(self):
         self.rule.acknowledge()
         self.assertFalse(self.rule.needs_acknowledgement)
@@ -104,6 +173,31 @@ class MonitoringRuleAPITests(APITestCase):
             MonitoringRule.Sensitivity.STANDARD,
         )
         self.assertEqual(response.data["version"], 1)
+        self.assertEqual(response.data["app_controls"], {})
+        self.assertEqual(response.data["control_explanations"], [])
+
+    def test_child_reads_app_controls_and_explanations(self):
+        MonitoringRule.objects.create(
+            device=self.device,
+            monitored_packages=["com.google.android.youtube"],
+            app_controls={
+                "com.google.android.youtube": {"daily_limit_minutes": 45}
+            },
+        )
+        self.as_child()
+
+        response = self.client.get("/api/device/rule/")
+
+        self.assertEqual(
+            response.data["app_controls"]["com.google.android.youtube"],
+            {"daily_limit_minutes": 45},
+        )
+        self.assertEqual(
+            response.data["control_explanations"],
+            [
+                "com.google.android.youtube: pauses after 45 minutes a day."
+            ],
+        )
 
     def test_child_can_acknowledge_a_version(self):
         self.as_child()
@@ -146,6 +240,51 @@ class MonitoringRuleAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["version"], 2)
         self.assertEqual(response.data["sensitivity"], "strict")
+
+    def test_parent_can_save_app_controls(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.patch(
+            f"/api/devices/{self.device.pk}/rule/",
+            {
+                "monitored_packages": ["com.google.android.youtube"],
+                "app_controls": {
+                    "com.google.android.youtube": {
+                        "start_minute": 16 * 60,
+                        "end_minute": 20 * 60,
+                        "daily_limit_minutes": 90,
+                    }
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["version"], 2)
+        self.assertEqual(
+            response.data["app_controls"]["com.google.android.youtube"],
+            {
+                "start_minute": 960,
+                "end_minute": 1200,
+                "daily_limit_minutes": 90,
+            },
+        )
+        self.assertIn("4:00 PM to 8:00 PM", response.data["control_explanations"][0])
+
+    def test_parent_update_rejects_invalid_app_controls(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.patch(
+            f"/api/devices/{self.device.pk}/rule/",
+            {
+                "monitored_packages": ["com.google.android.youtube"],
+                "app_controls": {
+                    "com.google.android.youtube": {"daily_limit_minutes": 5000}
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("app_controls", response.data)
 
     def test_parent_update_rejects_invalid_interval(self):
         self.client.force_authenticate(self.user)

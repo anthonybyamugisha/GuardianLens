@@ -94,9 +94,19 @@ countdown and progress bar, and can retry issuance at any time.
   "sensitivity": "standard",
   "sample_interval_seconds": 7,
   "monitored_packages": ["com.google.android.youtube"],
+  "app_controls": {
+    "com.google.android.youtube": {
+      "start_minute": 960,
+      "end_minute": 1200,
+      "daily_limit_minutes": 90
+    }
+  },
   "version": 4,
   "acknowledged_version": 3,
   "needs_acknowledgement": true,
+  "control_explanations": [
+    "com.google.android.youtube: checks this app from 4:00 PM to 8:00 PM; pauses after 1 hour 30 minutes a day."
+  ],
   "monitoring_enabled": true
 }
 ```
@@ -112,6 +122,27 @@ applying a rule the child POSTs `{ "version": 4 }` to the ack endpoint.
 
 The child polls the rule every minute while running, so parent changes take
 effect without restarting the app.
+
+#### Per-app controls
+
+`app_controls` is keyed by monitored package and validated by the backend:
+
+| Field | Meaning |
+|---|---|
+| `start_minute` / `end_minute` | Optional allowed window, in minutes from midnight (`0`–`1440`); both must be present and `start_minute < end_minute`. |
+| `daily_limit_minutes` | Optional monitoring budget, `1`–`1440` minutes per calendar day. |
+
+A control is ignored (not rejected) when its package is no longer in
+`monitored_packages`, so turning an app off does not require deleting its
+preferences. `control_explanations` is a read-only, plain-language summary both
+apps display instead of re-deriving the wording.
+
+The child checks these controls every 15 seconds, counts sampled time against
+the foreground app, and stops protection outside a window or once a daily limit
+is reached. When Android Usage access is not granted (or on desktop), time is
+counted against every configured app so limits fail closed. The child can open
+Usage access settings from the app; unpairing clears saved app usage along with
+the queued events and cached rule.
 
 ### Event upload
 

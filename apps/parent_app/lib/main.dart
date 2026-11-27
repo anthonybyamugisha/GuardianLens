@@ -417,6 +417,7 @@ class _AppRootState extends State<AppRoot> {
         device.id,
         sensitivity: sensitivityToApi(sensitivity),
         monitoredPackages: packagesFromApps(updated),
+        appControls: appControlsFromApps(updated),
       );
       if (!mounted) return;
       final rule = MonitoringRuleModel.fromJson(data);
@@ -729,6 +730,7 @@ class _AppRootState extends State<AppRoot> {
           error: _ruleError,
           ruleVersion: _rule?.version,
           ruleSynced: _rule != null && !_rule!.needsAcknowledgement,
+          controlExplanations: _rule?.controlExplanations ?? const <String>[],
           onRefresh: () async {
             final device = _primaryDevice;
             if (device != null) await _loadRule(device);
