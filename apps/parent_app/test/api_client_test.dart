@@ -34,9 +34,33 @@ void main() {
     expect(jsonDecode(captured.body)['username'], 'joshua@example.com');
   });
 
-  test('resolveAlert PATCHes the resolved status', () async {
-    late http.Request captured;
+  test('login reports the new tokens to the session listener', () async {
     final mock = MockClient((request) async {
+      return http.Response(
+        jsonEncode({'access': 'a1', 'refresh': 'r1'}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    String? notifiedAccess;
+    String? notifiedRefresh;
+    final api = ApiClient(
+      client: mock,
+      baseUrl: 'http://test.local',
+      onSessionChanged: (access, refresh) {
+        notifiedAccess = access;
+        notifiedRefresh = refresh;
+      },
+    );
+
+    await api.login(email: 'joshua@example.com', password: 'secret123');
+
+    expect(notifiedAccess, 'a1');
+    expect(notifiedRefresh, 'r1');
+  });
+
+  test('resolveAlert PATCHes the resolved status', () async {
+    late http.Request captured;    final mock = MockClient((request) async {
       captured = request;
       return http.Response(
         jsonEncode({'id': 7, 'status': 'resolved'}),

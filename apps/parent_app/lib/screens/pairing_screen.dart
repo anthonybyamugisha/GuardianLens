@@ -13,12 +13,14 @@ class PairingScreen extends StatefulWidget {
     required this.api,
     required this.onSuccess,
     required this.onExpired,
+    required this.onBack,
     this.onGenerate,
   });
 
   final ApiClient api;
   final VoidCallback onSuccess;
   final VoidCallback onExpired;
+  final VoidCallback onBack;
   final void Function(String)? onGenerate;
 
   @override
@@ -113,6 +115,10 @@ class _PairingScreenState extends State<PairingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _BackButton(onTap: widget.onBack),
+            ),
             Container(
               width: 56,
               height: 56,
@@ -277,6 +283,25 @@ class _PairingScreenState extends State<PairingScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _BackButton extends StatelessWidget {
+  _BackButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: SizedBox(
+        width: 36,
+        height: 36,
+        child: Icon(Icons.arrow_back, size: 20, color: context.colors.textSecondary),
       ),
     );
   }

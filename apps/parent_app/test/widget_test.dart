@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:parent_app/main.dart';
 import 'package:parent_app/theme.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   tearDown(() {
     AppThemeMode.notifier.value = ThemeMode.system;
   });
 
   testWidgets('GuardianLens shows the welcome screen', (WidgetTester tester) async {
     await tester.pumpWidget(const GuardianLensApp());
+    await tester.pumpAndSettle();
 
     expect(find.textContaining('GuardianLens', findRichText: true), findsWidgets);
     expect(find.text('Get Started'), findsOneWidget);
@@ -19,6 +25,7 @@ void main() {
 
   testWidgets('Navigates to signup screen', (WidgetTester tester) async {
     await tester.pumpWidget(const GuardianLensApp());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Get Started'));
     await tester.pumpAndSettle();
@@ -29,6 +36,7 @@ void main() {
 
   testWidgets('Login shows a validation error for an invalid email', (WidgetTester tester) async {
     await tester.pumpWidget(const GuardianLensApp());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Log In'));
     await tester.pumpAndSettle();

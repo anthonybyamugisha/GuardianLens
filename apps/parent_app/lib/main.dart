@@ -21,6 +21,7 @@ import 'screens/settings_sub_screens.dart';
 import 'screens/signup_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'services/api_client.dart';
+import 'services/session_store.dart';
 import 'theme.dart';
 
 void main() {
@@ -83,7 +84,15 @@ enum _Screen {
 }
 
 class _AppRootState extends State<AppRoot> {
-  late final ApiClient _api = ApiClient(client: widget.httpClient);
+  static const SessionStore _sessionStore = SessionStore();
+
+  late final ApiClient _api = ApiClient(
+    client: widget.httpClient,
+    onSessionChanged: _persistSession,
+  );
+
+  /// True until the saved session has been checked on the first launch.
+  bool _restoringSession = true;
 
   _Screen _screen = _Screen.welcome;
   _Screen _referrer = _Screen.settings;
@@ -142,6 +151,50 @@ class _AppRootState extends State<AppRoot> {
       if (when == null) return false;
       return DateTime(when.year, when.month, when.day) == today;
     }).length;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSession();
+  }
+
+  void _persistSession(String? access, String? refresh) {
+    if ((access ?? '').isEmpty) {
+      _sessionStore.clear();
+      return;
+    }
+    _sessionStore.save(
+      SessionTokens(access: access!, refresh: refresh ?? ''),
+    );
+  }
+
+  /// Reopens the last session when the stored tokens are still valid.
+  Future<void> _restoreSession() async {
+    final tokens = await _sessionStore.load();
+    if (!mounted) return;
+    if (tokens == null) {
+      setState(() => _restoringSession = false);
+      return;
+    }
+
+    _api.accessToken = tokens.access;
+    _api.refreshToken = tokens.refresh;
+    try {
+      final profile = await _api.me();
+      if (!mounted) return;
+      setState(() {
+        _profile = profile;
+        _restoringSession = false;
+      });
+      await _loadDevices();
+      if (!mounted) return;
+      _go(_Screen.devices);
+    } catch (_) {
+      _api.clearSession();
+      if (!mounted) return;
+      setState(() => _restoringSession = false);
+    }
   }
 
   void _go(_Screen screen) {
@@ -485,6 +538,8 @@ class _AppRootState extends State<AppRoot> {
   }
 
   Widget _buildScreen() {
+    if (_restoringSession) return const _SplashScreen();
+
     switch (_screen) {
       case _Screen.welcome:
         return WelcomeScreen(
@@ -671,6 +726,7 @@ class _AppRootState extends State<AppRoot> {
           api: _api,
           onSuccess: _finishPairing,
           onExpired: () => _go(_Screen.pairingFailed),
+          onBack: () => _go(_Screen.devices),
         );
 
       case _Screen.pairingSuccess:
@@ -726,6 +782,41 @@ class _AppRootState extends State<AppRoot> {
           onBack: () => _go(_Screen.settings),
         );
     }
+  }
+}
+
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Image.asset(
+            'assets/images/guardianlens_logo.png',
+            width: 96,
+            height: 96,
+          ),
+          SizedBox(height: 24),
+          Text(
+            'GuardianLens',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: context.colors.textPrimary,
+            ),
+          ),
+          SizedBox(height: 20),
+          SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+        ],
+      ),
+    );
   }
 }
 

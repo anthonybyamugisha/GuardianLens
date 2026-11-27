@@ -30,17 +30,35 @@ class AuthResult {
 /// It owns the JWT pair, adds the `Authorization` header to every request and
 /// transparently refreshes an expired access token once.
 class ApiClient {
-  ApiClient({http.Client? client, String? baseUrl})
+  ApiClient({http.Client? client, String? baseUrl, this.onSessionChanged})
       : _client = client ?? http.Client(),
         _baseUrl = _normaliseBaseUrl(baseUrl ?? ApiConfig.baseUrl);
 
   final http.Client _client;
   final String _baseUrl;
 
-  String? accessToken;
-  String? refreshToken;
+  /// Called whenever the token pair changes, so the caller can persist it.
+  final void Function(String? access, String? refresh)? onSessionChanged;
+
+  String? _accessToken;
+  String? _refreshToken;
+
+  String? get accessToken => _accessToken;
+  String? get refreshToken => _refreshToken;
+
+  set accessToken(String? value) {
+    _accessToken = value;
+    _notifySession();
+  }
+
+  set refreshToken(String? value) {
+    _refreshToken = value;
+    _notifySession();
+  }
 
   bool get hasSession => (accessToken ?? '').isNotEmpty;
+
+  void _notifySession() => onSessionChanged?.call(_accessToken, _refreshToken);
 
   static String _normaliseBaseUrl(String value) {
     var base = value.trim();
@@ -126,8 +144,9 @@ class ApiClient {
   }
 
   void clearSession() {
-    accessToken = null;
-    refreshToken = null;
+    _accessToken = null;
+    _refreshToken = null;
+    _notifySession();
   }
 
   // ---------------------------------------------------------------------------
