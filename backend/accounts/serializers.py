@@ -20,7 +20,17 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["id", "username", "name", "email", "phone_number", "family", "date_joined"]
+        fields = [
+            "id",
+            "username",
+            "name",
+            "email",
+            "phone_number",
+            "push_notifications_enabled",
+            "email_summary_enabled",
+            "family",
+            "date_joined",
+        ]
         read_only_fields = ["id", "username", "family", "date_joined"]
 
     def validate_email(self, value):

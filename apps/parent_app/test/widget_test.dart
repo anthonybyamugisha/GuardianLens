@@ -58,4 +58,15 @@ void main() {
     final context = tester.element(find.text('Get Started'));
     expect(Theme.of(context).brightness, Brightness.dark);
   });
+
+  test('theme choice is persisted and restored on the next launch', () async {
+    await AppThemeMode.set(ThemeMode.dark);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('guardianlens.theme_mode'), 'dark');
+
+    AppThemeMode.notifier.value = ThemeMode.system;
+    await AppThemeMode.initialize();
+
+    expect(AppThemeMode.notifier.value, ThemeMode.dark);
+  });
 }

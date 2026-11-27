@@ -83,10 +83,17 @@ class _SignupScreenState extends State<SignupScreen> {
         password2: confirm,
       );
       // Sign the new parent in straight away so the app can load their family.
+      // If that step fails the account still exists, but sending them to the
+      // devices screen would leave them signed out with no loaded data.
       try {
         await widget.api.login(email: email, password: password);
       } on ApiException {
-        // The account exists; they can sign in manually if this call fails.
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = 'Account created. Please log in with your new password.';
+        });
+        return;
       }
       if (!mounted) return;
       setState(() => _loading = false);

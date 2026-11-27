@@ -11,6 +11,7 @@ import '../services/device_session.dart';
 import '../services/moderator.dart';
 import '../services/monitor_controller.dart';
 import '../widgets/unsafe_warning.dart';
+import 'settings_screen.dart';
 
 /// Status + control screen for the on-device moderator.
 ///
@@ -118,6 +119,15 @@ class _ModerationScreenState extends State<ModerationScreen> {
         _syncingRule = false;
       });
 
+      // A parent can pause monitoring for the whole family. Stop the sampler
+      // immediately when this device receives the paused rule (including on
+      // the 60-second poll).
+      if (rule.isPaused && target.isRunning) {
+        await target.stop();
+        if (!mounted) return;
+        setState(() => _monitoring = false);
+      }
+
       if (rule.needsAcknowledgement) {
         try {
           final acknowledged = await widget.api.acknowledgeRule(rule.version);
@@ -223,6 +233,12 @@ class _ModerationScreenState extends State<ModerationScreen> {
   Future<void> _toggleMonitoring() async {
     final controller = _controller;
     if (controller == null) return;
+    if (_rule?.isPaused == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your parent has paused monitoring.')),
+      );
+      return;
+    }
     if (_monitoring) {
       await controller.stop();
       if (!mounted) return;
@@ -243,15 +259,35 @@ class _ModerationScreenState extends State<ModerationScreen> {
   Widget build(BuildContext context) {
     final ready = _classifier != null;
     final rule = _rule;
+    final paused = rule?.isPaused ?? false;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('GuardianLens')),
+      appBar: AppBar(
+        title: const Text('GuardianLens'),
+        actions: [
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () {
+              final navigator = Navigator.of(context);
+              navigator.push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ChildSettingsScreen(
+                    onBack: () => navigator.pop(),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
           _StatusCard(
             ready: ready,
             monitoring: _monitoring,
+            paused: paused,
             error: _error,
             labels: _classifier?.labels ?? const [],
           ),
@@ -272,9 +308,21 @@ class _ModerationScreenState extends State<ModerationScreen> {
           ),
           const SizedBox(height: 20),
           FilledButton.icon(
-            onPressed: ready ? _toggleMonitoring : null,
-            icon: Icon(_monitoring ? Icons.stop : Icons.play_arrow),
-            label: Text(_monitoring ? 'Stop protection' : 'Start protection'),
+            onPressed: ready && !paused ? _toggleMonitoring : null,
+            icon: Icon(
+              paused
+                  ? Icons.pause_circle_outline
+                  : _monitoring
+                      ? Icons.stop
+                      : Icons.play_arrow,
+            ),
+            label: Text(
+              paused
+                  ? 'Paused by parent'
+                  : _monitoring
+                      ? 'Stop protection'
+                      : 'Start protection',
+            ),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
@@ -379,6 +427,13 @@ class _ConnectionCard extends StatelessWidget {
                       'Sampling every ${rule.sampleInterval.inSeconds}s',
               style: const TextStyle(fontSize: 12),
             ),
+            if (rule != null && rule.isPaused) ...[
+              const SizedBox(height: 6),
+              const Text(
+                'Monitoring paused by your parent.',
+                style: TextStyle(fontSize: 12, color: Color(0xFFB45309)),
+              ),
+            ],
             const SizedBox(height: 6),
             Row(
               children: [
@@ -433,12 +488,14 @@ class _StatusCard extends StatelessWidget {
   const _StatusCard({
     required this.ready,
     required this.monitoring,
+    required this.paused,
     this.error,
     required this.labels,
   });
 
   final bool ready;
   final bool monitoring;
+  final bool paused;
   final String? error;
   final List<String> labels;
 
@@ -453,6 +510,11 @@ class _StatusCard extends StatelessWidget {
       color = const Color(0xFFB91C1C);
       title = 'Something went wrong';
       subtitle = error!;
+    } else if (paused) {
+      icon = Icons.pause_circle_outline;
+      color = const Color(0xFFB45309);
+      title = 'Paused by parent';
+      subtitle = 'Monitoring is paused for this device';
     } else if (monitoring) {
       icon = Icons.shield;
       color = const Color(0xFF15803D);

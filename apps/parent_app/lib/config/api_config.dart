@@ -12,9 +12,13 @@ class ApiConfig {
   static const String refreshPath = '/api/auth/token/refresh/';
   static const String mePath = '/api/auth/me/';
   static const String changePasswordPath = '/api/auth/change-password/';
+  static const String passwordResetPath = '/api/auth/password-reset/';
+  static const String passwordResetConfirmPath = '/api/auth/password-reset/confirm/';
+  static const String deleteAccountPath = '/api/auth/delete-account/';
 
   // Devices and pairing
   static const String devicesPath = '/api/devices/';
+  static const String deviceMonitoringPath = '/api/devices/monitoring/';
   static const String pairingCodesPath = '/api/pairing/codes/';
 
   // Monitoring

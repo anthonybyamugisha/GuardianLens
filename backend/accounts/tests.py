@@ -1,3 +1,6 @@
+from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase, APIRequestFactory
@@ -202,6 +205,22 @@ class MeTests(APITestCase):
         self.assertEqual(self.user.first_name, "Joshua Updated")
         self.assertEqual(self.user.phone_number, "+256700000000")
 
+    def test_me_updates_notification_preferences(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.patch(
+            "/api/auth/me/",
+            {
+                "push_notifications_enabled": False,
+                "email_summary_enabled": False,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.push_notifications_enabled)
+        self.assertFalse(self.user.email_summary_enabled)
+
     def test_me_keeps_username_in_sync_with_email(self):
         self.client.force_authenticate(self.user)
         response = self.client.patch(
@@ -276,3 +295,105 @@ class DevUserAuthenticationTests(TestCase):
         )
 
         self.assertIsNone(DevUserAuthentication().authenticate(request))
+
+
+class PasswordResetTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="joshua@example.com",
+            email="joshua@example.com",
+            password="passw0rd123",
+        )
+        mail.outbox.clear()
+
+    def test_request_sends_a_reset_code_for_a_known_email(self):
+        response = self.client.post(
+            "/api/auth/password-reset/",
+            {"email": "Joshua@Example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        self.assertEqual(mail.outbox[0].from_email, settings.DEFAULT_FROM_EMAIL)
+
+    def test_request_does_not_reveal_unknown_emails(self):
+        response = self.client.post(
+            "/api/auth/password-reset/",
+            {"email": "nobody@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data, self.client.post(
+            "/api/auth/password-reset/",
+            {"email": self.user.email},
+            format="json",
+        ).data)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_confirm_changes_the_password(self):
+        token = default_token_generator.make_token(self.user)
+
+        response = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {
+                "email": self.user.email,
+                "token": token,
+                "new_password": "newpassw0rd456",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("newpassw0rd456"))
+
+    def test_confirm_rejects_a_bad_code(self):
+        response = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {
+                "email": self.user.email,
+                "token": "bad-code",
+                "new_password": "newpassw0rd456",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("passw0rd123"))
+
+
+class DeleteAccountTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="joshua@example.com",
+            email="joshua@example.com",
+            password="passw0rd123",
+        )
+        self.client.force_authenticate(self.user)
+
+    def test_delete_requires_the_correct_password(self):
+        response = self.client.post(
+            "/api/auth/delete-account/",
+            {"password": "wrong"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+    def test_delete_removes_the_account_and_its_family(self):
+        family = Family.for_user(self.user)
+
+        response = self.client.post(
+            "/api/auth/delete-account/",
+            {"password": "passw0rd123"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        self.assertFalse(Family.objects.filter(pk=family.pk).exists())

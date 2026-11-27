@@ -6,6 +6,8 @@ from django.db import models
 class User(AbstractUser):
     email = models.EmailField(unique=True)
     phone_number = models.CharField(max_length=20, blank=True)
+    push_notifications_enabled = models.BooleanField(default=True)
+    email_summary_enabled = models.BooleanField(default=True)
 
     def __str__(self):
         return self.username

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/toggle.dart';
 
@@ -13,7 +16,7 @@ class AppDetailScreen extends StatefulWidget {
   });
 
   final MonitoredApp app;
-  final ValueChanged<MonitoredApp> onChange;
+  final Future<void> Function(MonitoredApp) onChange;
   final VoidCallback onBack;
 
   @override
@@ -23,7 +26,10 @@ class AppDetailScreen extends StatefulWidget {
 class _AppDetailScreenState extends State<AppDetailScreen> {
   late Sensitivity _sensitivity;
   late bool _enabled;
+  bool _saving = false;
   bool _saved = false;
+  String? _error;
+  Timer? _savedTimer;
 
   @override
   void initState() {
@@ -32,12 +38,45 @@ class _AppDetailScreenState extends State<AppDetailScreen> {
     _enabled = widget.app.enabled;
   }
 
-  void _handleSave() {
-    widget.onChange(widget.app.copyWith(sensitivity: _sensitivity, enabled: _enabled));
-    setState(() => _saved = true);
-    Future.delayed(Duration(seconds: 2), () {
-      if (mounted) setState(() => _saved = false);
+  @override
+  void dispose() {
+    _savedTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+      _saved = false;
     });
+    try {
+      await widget.onChange(
+        widget.app.copyWith(sensitivity: _sensitivity, enabled: _enabled),
+      );
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saved = true;
+      });
+      _savedTimer?.cancel();
+      _savedTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _saved = false);
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not save monitoring changes.';
+      });
+    }
   }
 
   @override
@@ -185,14 +224,20 @@ class _AppDetailScreenState extends State<AppDetailScreen> {
                       );
                     }).toList(),
                   ),
-                  SizedBox(height: 12),
-                  Text(
-                    'This overrides the global sensitivity for ${widget.app.name} only.',
-                    style: TextStyle(fontSize: 11, color: context.colors.textFaint),
-                  ),
                 ],
               ),
             ),
+            if (_error != null) ...[
+              SizedBox(height: 12),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.dangerRedLight,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             Spacer(),
             if (_saved)
               Container(
@@ -215,16 +260,20 @@ class _AppDetailScreenState extends State<AppDetailScreen> {
               )
             else
               ElevatedButton(
-                onPressed: _handleSave,
+                onPressed: _saving ? null : _handleSave,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryBlue,
                   foregroundColor: Colors.white,
+                  disabledBackgroundColor: context.colors.blueDisabled,
                   padding: EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   elevation: 0,
                   shadowColor: AppColors.primaryBlue,
                 ),
-                child: Text('Save changes', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                child: Text(
+                  _saving ? 'Saving...' : 'Save changes',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
               ),
           ],
         ),

@@ -41,7 +41,9 @@ All list endpoints use page-number pagination (25 per page, `?page_size=` up to
 { "count": 2, "next": null, "previous": null, "results": [ ... ] }
 ```
 
-Both clients unwrap `results`.
+Both clients unwrap `results` and follow `next` until it is `null`, so the UI
+never silently stops at the first 25 items. The parent client rewrites absolute
+`next` URLs to the configured base URL.
 
 ## Parent endpoints
 
@@ -50,9 +52,13 @@ Both clients unwrap `results`.
 | `POST` | `/api/auth/register/` | Create the parent account |
 | `POST` | `/api/auth/login/` | Issue the JWT pair and return the user |
 | `POST` | `/api/auth/token/refresh/` | Refresh an access token |
-| `GET`/`PATCH` | `/api/auth/me/` | Read or update name, email and phone |
+| `GET`/`PATCH` | `/api/auth/me/` | Read or update name, email, phone, `push_notifications_enabled` and `email_summary_enabled` |
 | `POST` | `/api/auth/change-password/` | Change the password (min 8 characters) |
+| `POST` | `/api/auth/password-reset/` | Email a single-use reset code (`{"email": "..."}`) |
+| `POST` | `/api/auth/password-reset/confirm/` | Redeem `{email, token, new_password}` |
+| `POST` | `/api/auth/delete-account/` | Delete the account after `{password}` confirmation |
 | `GET` | `/api/devices/` | List the family's devices |
+| `POST` | `/api/devices/monitoring/` | Pause/resume all active devices with `{"enabled": false\|true}` |
 | `POST` | `/api/devices/<id>/revoke/` | Unlink a device |
 | `POST` | `/api/pairing/codes/` | Issue a `GL-XXXX-XXXX` code (10 min TTL) |
 | `GET`/`PATCH` | `/api/devices/<id>/rule/` | Read or update the monitoring rule |
@@ -87,9 +93,14 @@ plaintext secret is shown once.
   "monitored_packages": ["com.google.android.youtube"],
   "version": 4,
   "acknowledged_version": 3,
-  "needs_acknowledgement": true
+  "needs_acknowledgement": true,
+  "monitoring_enabled": true
 }
 ```
+
+`monitoring_enabled` mirrors the device's pause state. When it is `false`, the
+child stops sampling and ignores local start requests until the parent resumes
+monitoring with `POST /api/devices/monitoring/`.
 
 `sensitivity` is `low`, `standard` or `strict`; the parent UI labels these Low,
 Balanced and Strict. The child maps them to a local decision threshold

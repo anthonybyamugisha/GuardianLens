@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../services/api_client.dart';
 import '../theme.dart';
+import '../widgets/fields.dart';
 import '../widgets/toggle.dart';
 
 class SettingsSubScreen extends StatelessWidget {
@@ -260,17 +262,58 @@ class SettingsToggleRow extends StatelessWidget {
 }
 
 class NotificationSettingsScreen extends StatefulWidget {
-  NotificationSettingsScreen({super.key, required this.onBack});
+  const NotificationSettingsScreen({
+    super.key,
+    required this.onBack,
+    required this.pushEnabled,
+    required this.emailSummariesEnabled,
+    required this.onChange,
+  });
 
   final VoidCallback onBack;
+  final bool pushEnabled;
+  final bool emailSummariesEnabled;
+
+  /// Persists both choices to the parent's account.
+  final Future<void> Function({required bool push, required bool summary})
+      onChange;
 
   @override
-  State<NotificationSettingsScreen> createState() => _NotificationSettingsScreenState();
+  State<NotificationSettingsScreen> createState() =>
+      _NotificationSettingsScreenState();
 }
 
 class _NotificationSettingsScreenState extends State<NotificationSettingsScreen> {
-  bool _push = true;
-  bool _summary = true;
+  late bool _push = widget.pushEnabled;
+  late bool _summary = widget.emailSummariesEnabled;
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _update({
+    required bool push,
+    required bool summary,
+  }) async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onChange(push: push, summary: summary);
+      if (!mounted) return;
+      setState(() {
+        _push = push;
+        _summary = summary;
+        _saving = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not save your notification settings.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -279,20 +322,24 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
       onBack: widget.onBack,
       child: Column(
         children: [
+          if (_error != null) ...[
+            ErrorBanner(message: _error!),
+            SizedBox(height: 12),
+          ],
           Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: SettingsToggleRow(
               title: 'Push notifications',
               detail: 'Real-time alerts for concerning activity',
               value: _push,
-              onChanged: () => setState(() => _push = !_push),
+              onChanged: () => _update(push: !_push, summary: _summary),
             ),
           ),
           SettingsToggleRow(
             title: 'Email summaries',
             detail: 'Weekly wrap-ups of digital wellbeing',
             value: _summary,
-            onChanged: () => setState(() => _summary = !_summary),
+            onChanged: () => _update(push: _push, summary: !_summary),
           ),
         ],
       ),
@@ -301,17 +348,104 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
 }
 
 class PrivacySettingsScreen extends StatefulWidget {
-  PrivacySettingsScreen({super.key, required this.onBack});
+  const PrivacySettingsScreen({
+    super.key,
+    required this.onBack,
+    required this.paused,
+    required this.canPause,
+    required this.onToggleMonitoring,
+    required this.onDeleteAccount,
+  });
 
   final VoidCallback onBack;
+  final bool paused;
+  final bool canPause;
+
+  /// Applies the new state to every active device in the family.
+  final Future<void> Function(bool enabled) onToggleMonitoring;
+
+  /// Deletes the account after the parent confirms their password.
+  final Future<void> Function(String password) onDeleteAccount;
 
   @override
   State<PrivacySettingsScreen> createState() => _PrivacySettingsScreenState();
 }
 
 class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
-  bool _paused = false;
+  late bool _paused = widget.paused;
+  bool _busy = false;
   bool _confirmDelete = false;
+  String? _error;
+  final _passwordController = TextEditingController();
+
+  @override
+  void didUpdateWidget(covariant PrivacySettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_busy && oldWidget.paused != widget.paused) {
+      setState(() => _paused = widget.paused);
+    }
+  }
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleMonitoring() async {
+    final enabled = !_paused;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onToggleMonitoring(enabled);
+      if (!mounted) return;
+      setState(() {
+        _paused = !enabled;
+        _busy = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Could not update monitoring. Try again.';
+      });
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final password = _passwordController.text;
+    if (password.isEmpty) {
+      setState(() => _error = 'Enter your password to confirm deletion.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onDeleteAccount(password);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Could not delete the account. Try again.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -321,6 +455,10 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_error != null) ...[
+            ErrorBanner(message: _error!),
+            SizedBox(height: 12),
+          ],
           Container(
             padding: EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -337,21 +475,33 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Temporarily stop monitoring all paired devices.',
+                  'Temporarily stop monitoring all paired devices. Resume at any time.',
                   style: TextStyle(fontSize: 12, height: 1.6, color: context.colors.textSecondary),
                 ),
+                if (!widget.canPause) ...[
+                  SizedBox(height: 8),
+                  Text(
+                    'Pair a device first.',
+                    style: TextStyle(fontSize: 11, color: context.colors.textFaint),
+                  ),
+                ],
                 SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: () => setState(() => _paused = !_paused),
+                  onPressed: _busy || !widget.canPause ? null : _toggleMonitoring,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _paused ? context.colors.softGreenSurface : context.colors.buttonGrey,
+                    disabledBackgroundColor: context.colors.blueDisabled,
                     foregroundColor: _paused ? AppColors.successGreen : AppColors.primaryBlue,
                     padding: EdgeInsets.symmetric(vertical: 12),
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   child: Text(
-                    _paused ? 'Monitoring paused' : 'Pause monitoring',
+                    _busy
+                        ? 'Updating...'
+                        : _paused
+                            ? 'Resume monitoring'
+                            : 'Pause monitoring',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -379,12 +529,20 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                   style: TextStyle(fontSize: 12, height: 1.6, color: context.colors.textSecondary),
                 ),
                 SizedBox(height: 16),
-                if (_confirmDelete)
+                if (_confirmDelete) ...[
+                  GLField(
+                    label: 'Confirm with password',
+                    icon: Icons.lock_outline,
+                    placeholder: 'Your account password',
+                    obscure: true,
+                    controller: _passwordController,
+                  ),
+                  SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () => setState(() => _confirmDelete = false),
+                          onPressed: _busy ? null : () => setState(() => _confirmDelete = false),
                           style: OutlinedButton.styleFrom(
                             backgroundColor: context.colors.cardBackground,
                             foregroundColor: context.colors.textSecondary,
@@ -398,9 +556,10 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                       SizedBox(width: 8),
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: () {},
+                          onPressed: _busy ? null : _deleteAccount,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.dangerRedLight,
+                            disabledBackgroundColor: context.colors.blueDisabled,
                             foregroundColor: Colors.white,
                             padding: EdgeInsets.symmetric(vertical: 10),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -410,8 +569,8 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                         ),
                       ),
                     ],
-                  )
-                else
+                  ),
+                ] else
                   ElevatedButton(
                     onPressed: () => setState(() => _confirmDelete = true),
                     style: ElevatedButton.styleFrom(

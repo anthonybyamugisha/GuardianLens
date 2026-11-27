@@ -193,10 +193,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                 ...entry.value.map(
                                   (item) => Padding(
                                     padding: EdgeInsets.only(bottom: 10),
-                                    child: _HistoryItem(item: item, onTap: () {
-                                      final alertId = item.alertId;
-                                      if (alertId != null) widget.onSelectAlert(alertId);
-                                    }),
+                                    child: _HistoryItem(
+                                      item: item,
+                                      onTap: item.alertId == null
+                                          ? null
+                                          : () => widget.onSelectAlert(item.alertId!),
+                                    ),
                                   ),
                                 ),
                                 SizedBox(height: 8),
@@ -248,7 +250,7 @@ class _HistoryItem extends StatelessWidget {
   _HistoryItem({required this.item, required this.onTap});
 
   final HistoryEntry item;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

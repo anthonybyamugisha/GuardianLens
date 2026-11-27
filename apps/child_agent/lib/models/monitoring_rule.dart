@@ -9,6 +9,7 @@ class MonitoringRule {
     required this.version,
     required this.acknowledgedVersion,
     required this.needsAcknowledgement,
+    required this.monitoringEnabled,
   });
 
   final String sensitivity;
@@ -17,6 +18,9 @@ class MonitoringRule {
   final int version;
   final int acknowledgedVersion;
   final bool needsAcknowledgement;
+  final bool monitoringEnabled;
+
+  bool get isPaused => !monitoringEnabled;
 
   static const MonitoringRule defaults = MonitoringRule(
     sensitivity: 'standard',
@@ -25,6 +29,7 @@ class MonitoringRule {
     version: 1,
     acknowledgedVersion: 0,
     needsAcknowledgement: true,
+    monitoringEnabled: true,
   );
 
   /// Decision threshold implied by the parent's sensitivity choice.
@@ -58,6 +63,8 @@ class MonitoringRule {
       version: _asInt(json['version']) ?? 1,
       acknowledgedVersion: _asInt(json['acknowledged_version']) ?? 0,
       needsAcknowledgement: json['needs_acknowledgement'] == true,
+      // Older backend responses predate this field; assume monitoring is on.
+      monitoringEnabled: json['monitoring_enabled'] != false,
     );
   }
 

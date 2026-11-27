@@ -37,3 +37,27 @@ class DeviceRevokeView(FamilyScopedQuerysetMixin, generics.GenericAPIView):
             self.get_serializer(device).data,
             status=status.HTTP_200_OK,
         )
+
+
+class DeviceMonitoringToggleView(FamilyScopedQuerysetMixin, generics.GenericAPIView):
+    """Pause or resume monitoring for every active device in a family."""
+
+    queryset = Device.objects.all()
+    serializer_class = DeviceSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        enabled = request.data.get("enabled")
+        if not isinstance(enabled, bool):
+            return Response(
+                {"enabled": "A true or false value is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        devices = list(self.get_queryset().active())
+        for device in devices:
+            device.monitoring_enabled = enabled
+            device.save(update_fields=["monitoring_enabled", "updated_at"])
+        return Response(
+            {"enabled": enabled, "devices": self.get_serializer(devices, many=True).data},
+            status=status.HTTP_200_OK,
+        )

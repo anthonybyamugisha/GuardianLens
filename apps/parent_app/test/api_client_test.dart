@@ -225,4 +225,160 @@ void main() {
       ),
     );
   });
+
+  test('fetchDevices follows next links through every page', () async {
+    final requestedUris = <Uri>[];
+    final mock = MockClient((request) async {
+      requestedUris.add(request.url);
+      if (request.url.queryParameters['page'] == '2') {
+        return http.Response(
+          jsonEncode({
+            'count': 2,
+            'next': null,
+            'previous': 'http://test.local/api/devices/',
+            'results': [
+              {'id': 2, 'name': 'Second phone', 'platform': 'android'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'count': 2,
+          'next': 'http://test.local/api/devices/?page=2',
+          'previous': null,
+          'results': [
+            {'id': 1, 'name': 'First phone', 'platform': 'android'},
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local')
+      ..accessToken = 'access';
+
+    final devices = await api.fetchDevices();
+
+    expect(devices.map((device) => device['name']), ['First phone', 'Second phone']);
+    expect(requestedUris, hasLength(2));
+    expect(requestedUris.last.path, '/api/devices/');
+    expect(requestedUris.last.queryParameters['page'], '2');
+  });
+
+  test('password reset request and confirmation post the expected payloads',
+      () async {
+    final paths = <String>[];
+    final bodies = <Map<String, dynamic>>[];
+    final mock = MockClient((request) async {
+      paths.add(request.url.path);
+      bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return http.Response(
+        jsonEncode({'detail': 'ok'}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local');
+
+    await api.requestPasswordReset(' Joshua@Example.com ');
+    await api.confirmPasswordReset(
+      email: 'Joshua@Example.com',
+      token: ' reset-code ',
+      newPassword: 'newpassw0rd456',
+    );
+
+    expect(paths, [
+      '/api/auth/password-reset/',
+      '/api/auth/password-reset/confirm/',
+    ]);
+    expect(bodies.first['email'], 'joshua@example.com');
+    expect(bodies.last, {
+      'email': 'joshua@example.com',
+      'token': 'reset-code',
+      'new_password': 'newpassw0rd456',
+    });
+  });
+
+  test('deleteAccount confirms with a password and clears the session',
+      () async {
+    late http.Request captured;
+    final mock = MockClient((request) async {
+      captured = request;
+      return http.Response(
+        jsonEncode({'detail': 'Account deleted.'}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local')
+      ..accessToken = 'access'
+      ..refreshToken = 'refresh';
+
+    await api.deleteAccount('secret123');
+
+    expect(captured.method, 'POST');
+    expect(captured.url.path, '/api/auth/delete-account/');
+    expect(jsonDecode(captured.body)['password'], 'secret123');
+    expect(api.hasSession, isFalse);
+    expect(api.refreshToken, isNull);
+  });
+
+  test('setMonitoringEnabled posts the family-wide toggle', () async {
+    late http.Request captured;
+    final mock = MockClient((request) async {
+      captured = request;
+      return http.Response(
+        jsonEncode({
+          'enabled': false,
+          'devices': [
+            {'id': 4, 'name': 'Alex phone', 'platform': 'android'},
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local')
+      ..accessToken = 'access';
+
+    final devices = await api.setMonitoringEnabled(false);
+
+    expect(captured.url.path, '/api/devices/monitoring/');
+    expect(captured.headers['Authorization'], 'Bearer access');
+    expect(jsonDecode(captured.body), {'enabled': false});
+    expect(devices.single['id'], 4);
+  });
+
+  test('updateProfile sends notification preferences', () async {
+    late http.Request captured;
+    final mock = MockClient((request) async {
+      captured = request;
+      return http.Response(
+        jsonEncode({
+          'id': 1,
+          'push_notifications_enabled': false,
+          'email_summary_enabled': false,
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiClient(client: mock, baseUrl: 'http://test.local')
+      ..accessToken = 'access';
+
+    await api.updateProfile(
+      pushNotificationsEnabled: false,
+      emailSummaryEnabled: false,
+    );
+
+    expect(captured.method, 'PATCH');
+    expect(captured.url.path, '/api/auth/me/');
+    expect(jsonDecode(captured.body), {
+      'push_notifications_enabled': false,
+      'email_summary_enabled': false,
+    });
+  });
 }

@@ -143,6 +143,7 @@ class PairingAPITests(APITestCase):
         device = Device.objects.get()
         self.assertEqual(device.family, self.family)
         self.assertTrue(device.is_paired)
+        self.assertTrue(device.monitoring_enabled)
         device_id, secret = parse_credential(response.data["credential"])
         self.assertEqual(device_id, device.pk)
         self.assertTrue(device.check_credential(secret))

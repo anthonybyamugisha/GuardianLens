@@ -1,9 +1,19 @@
 from django.urls import path
 
-from devices.views import DeviceDetailView, DeviceListView, DeviceRevokeView
+from devices.views import (
+    DeviceDetailView,
+    DeviceListView,
+    DeviceMonitoringToggleView,
+    DeviceRevokeView,
+)
 
 urlpatterns = [
     path("devices/", DeviceListView.as_view(), name="device-list"),
+    path(
+        "devices/monitoring/",
+        DeviceMonitoringToggleView.as_view(),
+        name="device-monitoring-toggle",
+    ),
     path("devices/<int:pk>/", DeviceDetailView.as_view(), name="device-detail"),
     path(
         "devices/<int:pk>/revoke/",

@@ -44,6 +44,7 @@ class PairingRedeemSerializer(serializers.Serializer):
                 family=self.pairing_code.family,
                 name=validated_data["name"],
                 platform=validated_data["platform"],
+                monitoring_enabled=True,
             )
             secret = device.issue_credential()
             device.mark_paired()

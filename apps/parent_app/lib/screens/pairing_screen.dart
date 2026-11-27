@@ -34,12 +34,12 @@ class _PairingScreenState extends State<PairingScreen> {
   String? _error;
   DateTime? _expiresAt;
   Timer? _timer;
+  bool _expiryHandled = false;
 
   @override
   void initState() {
     super.initState();
     _requestCode();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
   @override
@@ -50,11 +50,16 @@ class _PairingScreenState extends State<PairingScreen> {
 
   void _tick() {
     final expiresAt = _expiresAt;
-    if (!mounted || expiresAt == null) return;
+    if (!mounted || expiresAt == null || _expiryHandled) return;
     final remaining = expiresAt.difference(DateTime.now()).inSeconds;
     final next = remaining <= 0 ? 0 : remaining;
     if (next != _seconds) {
       setState(() => _seconds = next);
+    }
+    if (next == 0) {
+      _expiryHandled = true;
+      _timer?.cancel();
+      widget.onExpired();
     }
   }
 
@@ -62,6 +67,7 @@ class _PairingScreenState extends State<PairingScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _expiryHandled = false;
     });
     try {
       final data = await widget.api.issuePairingCode();
@@ -78,6 +84,8 @@ class _PairingScreenState extends State<PairingScreen> {
         _seconds = remaining <= 0 ? 0 : remaining;
         _loading = false;
       });
+      _timer?.cancel();
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
       if (code.isNotEmpty) widget.onGenerate?.call(code);
     } on ApiException catch (error) {
       if (!mounted) return;

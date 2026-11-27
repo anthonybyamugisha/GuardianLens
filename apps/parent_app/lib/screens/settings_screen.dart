@@ -416,7 +416,7 @@ class _ThemeRow extends StatelessWidget {
                     textStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 11)),
                     padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 8, horizontal: 10)),
                   ),
-                  onSelectionChanged: (selection) => AppThemeMode.notifier.value = selection.first,
+                  onSelectionChanged: (selection) => AppThemeMode.set(selection.first),
                 ),
               ),
             ],

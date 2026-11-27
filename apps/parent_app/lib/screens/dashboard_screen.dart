@@ -113,6 +113,7 @@ class DashboardScreen extends StatelessWidget {
                         deviceLastSeen: deviceLastSeen,
                         recentActivity: recentActivity,
                         onHistory: onHistory,
+                        onAlerts: onAlerts,
                       ),
                     )
                   : _DashboardEmpty(onAddDevice: onAddDevice),
@@ -245,6 +246,7 @@ class _DashboardData extends StatelessWidget {
     required this.onlineDevices,
     required this.recentActivity,
     required this.onHistory,
+    required this.onAlerts,
     this.deviceName,
     this.deviceLastSeen,
   });
@@ -254,6 +256,7 @@ class _DashboardData extends StatelessWidget {
   final int onlineDevices;
   final List<HistoryEntry> recentActivity;
   final VoidCallback onHistory;
+  final VoidCallback onAlerts;
   final String? deviceName;
   final String? deviceLastSeen;
 
@@ -334,47 +337,51 @@ class _DashboardData extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Container(
-                padding: EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: context.colors.surfaceFill,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.notifications_none, size: 17, color: AppColors.successGreen),
-                        Spacer(),
-                        Container(
-                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: context.colors.paleGreenBadge,
-                            borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                onTap: onAlerts,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: context.colors.surfaceFill,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.notifications_none, size: 17, color: AppColors.successGreen),
+                          Spacer(),
+                          Container(
+                            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: context.colors.paleGreenBadge,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'Today',
+                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.successGreen),
+                            ),
                           ),
-                          child: Text(
-                            'Today',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.successGreen),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 12),
-                    Text(
-                      '$alertCount',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
-                    ),
-                    Text(
-                      'New Alerts',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: context.colors.textPrimary),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      alertCount == 0 ? 'Nothing flagged.' : 'Tap to review.',
-                      style: TextStyle(fontSize: 10, color: context.colors.textFaint),
-                    ),
-                  ],
+                        ],
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        '$alertCount',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
+                      ),
+                      Text(
+                        'New Alerts',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: context.colors.textPrimary),
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        alertCount == 0 ? 'Nothing flagged.' : 'Tap to review.',
+                        style: TextStyle(fontSize: 10, color: context.colors.textFaint),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

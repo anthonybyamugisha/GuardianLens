@@ -5,8 +5,11 @@ import 'screens/moderation_screen.dart';
 import 'screens/pairing_screen.dart';
 import 'services/api_client.dart';
 import 'services/device_session.dart';
+import 'theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppThemeMode.initialize();
   runApp(const GuardianLensChildApp());
 }
 
@@ -17,14 +20,18 @@ class GuardianLensChildApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'GuardianLens',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF2563EB),
-        useMaterial3: true,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppThemeMode.notifier,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'GuardianLens',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          colorSchemeSeed: const Color(0xFF2563EB),
+          useMaterial3: true,
+        ),
+        themeMode: mode,
+        home: ChildAppRoot(httpClient: httpClient),
       ),
-      home: ChildAppRoot(httpClient: httpClient),
     );
   }
 }

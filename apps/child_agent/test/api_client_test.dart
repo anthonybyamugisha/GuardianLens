@@ -178,4 +178,59 @@ void main() {
       ),
     );
   });
+
+  test('fetchRule reports when the parent paused monitoring', () async {
+    final mock = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'sensitivity': 'standard',
+          'sample_interval_seconds': 7,
+          'monitored_packages': <String>[],
+          'version': 2,
+          'acknowledged_version': 2,
+          'needs_acknowledgement': false,
+          'monitoring_enabled': false,
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    final api = ChildApiClient(
+      client: mock,
+      baseUrl: 'http://test.local',
+      credential: '4.device-secret',
+    );
+
+    final rule = await api.fetchRule();
+
+    expect(rule.monitoringEnabled, isFalse);
+    expect(rule.isPaused, isTrue);
+  });
+
+  test('a rule without monitoring_enabled is treated as active', () async {
+    final mock = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'sensitivity': 'standard',
+          'sample_interval_seconds': 7,
+          'monitored_packages': <String>[],
+          'version': 1,
+          'acknowledged_version': 1,
+          'needs_acknowledgement': false,
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    final api = ChildApiClient(
+      client: mock,
+      baseUrl: 'http://test.local',
+      credential: '4.device-secret',
+    );
+
+    final rule = await api.fetchRule();
+
+    expect(rule.monitoringEnabled, isTrue);
+    expect(rule.isPaused, isFalse);
+  });
 }

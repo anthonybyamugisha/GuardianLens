@@ -24,7 +24,9 @@ import 'services/api_client.dart';
 import 'services/session_store.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppThemeMode.initialize();
   runApp(const GuardianLensApp());
 }
 
@@ -190,8 +192,13 @@ class _AppRootState extends State<AppRoot> {
       await _loadDevices();
       if (!mounted) return;
       _go(_Screen.devices);
-    } catch (_) {
-      _api.clearSession();
+    } catch (error) {
+      // Only a rejected token means "logged out"; network/server errors keep
+      // the stored tokens so a poor connection does not sign the parent out.
+      if (error is ApiException &&
+          (error.statusCode == 401 || error.statusCode == 403)) {
+        _api.clearSession();
+      }
       if (!mounted) return;
       setState(() => _restoringSession = false);
     }
@@ -370,7 +377,10 @@ class _AppRootState extends State<AppRoot> {
   // Mutations
   // ---------------------------------------------------------------------------
 
-  Future<void> _updateApps(List<MonitoredApp> updated) async {
+  Future<void> _updateApps(
+    List<MonitoredApp> updated, {
+    bool throwOnFailure = false,
+  }) async {
     final previousApps = _apps;
     final previousRule = _rule;
     setState(() => _apps = updated);
@@ -404,6 +414,7 @@ class _AppRootState extends State<AppRoot> {
         _rule = previousRule;
         _ruleError = error.message;
       });
+      if (throwOnFailure) rethrow;
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -411,6 +422,7 @@ class _AppRootState extends State<AppRoot> {
         _rule = previousRule;
         _ruleError = 'Could not save monitoring changes.';
       });
+      if (throwOnFailure) rethrow;
     }
   }
 
@@ -450,10 +462,46 @@ class _AppRootState extends State<AppRoot> {
     }
   }
 
-  Future<void> _finishPairing() async {
-    await _loadDevices();
+  Future<void> _finishAuth() async {
+    await _loadProfile();
     if (!mounted) return;
     _go(_Screen.devices);
+  }
+
+  Future<void> _toggleMonitoringForFamily(bool enabled) async {
+    await _api.setMonitoringEnabled(enabled);
+    if (!mounted) return;
+    await _loadDevices();
+  }
+
+  Future<void> _updateNotificationPrefs({
+    required bool push,
+    required bool summary,
+  }) async {
+    final data = await _api.updateProfile(
+      pushNotificationsEnabled: push,
+      emailSummaryEnabled: summary,
+    );
+    if (!mounted) return;
+    setState(() => _profile = data);
+  }
+
+  Future<void> _deleteAccount(String password) async {
+    await _api.deleteAccount(password);
+    if (!mounted) return;
+    setState(() {
+      _devices = const [];
+      _alerts = const [];
+      _history = const [];
+      _rule = null;
+      _apps = initialApps();
+      _profile = null;
+      _devicesError = null;
+      _alertsError = null;
+      _historyError = null;
+      _ruleError = null;
+    });
+    _go(_Screen.welcome);
   }
 
   void _signOut() {
@@ -552,7 +600,7 @@ class _AppRootState extends State<AppRoot> {
           onBack: () => _go(_Screen.welcome),
           child: LoginScreen(
             api: _api,
-            onSubmit: () => _go(_Screen.devices),
+            onSubmit: _finishAuth,
             onSignUp: () => _go(_Screen.signup),
             onForgotPassword: () => _go(_Screen.forgotPassword),
           ),
@@ -563,7 +611,7 @@ class _AppRootState extends State<AppRoot> {
           onBack: () => _go(_Screen.welcome),
           child: SignupScreen(
             api: _api,
-            onSubmit: () => _go(_Screen.devices),
+            onSubmit: _finishAuth,
             onLogin: () => _go(_Screen.login),
             onTerms: () {
               _referrer = _Screen.signup;
@@ -677,9 +725,12 @@ class _AppRootState extends State<AppRoot> {
         );
         return AppDetailScreen(
           app: app,
-          onChange: (updated) => _updateApps(
-            _apps.map((item) => item.name == updated.name ? updated : item).toList(),
-          ),
+          onChange: (updated) async {
+            await _updateApps(
+              _apps.map((item) => item.name == updated.name ? updated : item).toList(),
+              throwOnFailure: true,
+            );
+          },
           onBack: () => _go(_Screen.monitoring),
         );
 
@@ -693,8 +744,14 @@ class _AppRootState extends State<AppRoot> {
           onNotifications: () => _go(_Screen.settingsNotifications),
           onPrivacy: () => _go(_Screen.settingsPrivacy),
           onProfile: () => _go(_Screen.profile),
-          onTerms: () => _go(_Screen.legalTermsOfService),
-          onPrivacyPolicy: () => _go(_Screen.legalPrivacyPolicy),
+          onTerms: () {
+            _referrer = _Screen.settings;
+            _go(_Screen.legalTermsOfService);
+          },
+          onPrivacyPolicy: () {
+            _referrer = _Screen.settings;
+            _go(_Screen.legalPrivacyPolicy);
+          },
           onSecurity: () => _go(_Screen.security),
           onSignOut: _signOut,
           onBack: () => _go(_Screen.dashboard),
@@ -713,18 +770,30 @@ class _AppRootState extends State<AppRoot> {
 
       case _Screen.settingsNotifications:
         return NotificationSettingsScreen(
+          pushEnabled: _profile?['push_notifications_enabled'] != false,
+          emailSummariesEnabled: _profile?['email_summary_enabled'] != false,
+          onChange: _updateNotificationPrefs,
           onBack: () => _go(_Screen.settings),
         );
 
       case _Screen.settingsPrivacy:
         return PrivacySettingsScreen(
+          paused: _devices.isNotEmpty &&
+              _devices.every((device) => !device.monitoringEnabled),
+          canPause: _devices.isNotEmpty && !_loadingDevices,
+          onToggleMonitoring: _toggleMonitoringForFamily,
+          onDeleteAccount: _deleteAccount,
           onBack: () => _go(_Screen.settings),
         );
 
       case _Screen.pairing:
         return PairingScreen(
           api: _api,
-          onSuccess: _finishPairing,
+          onSuccess: () async {
+            await _loadDevices();
+            if (!mounted) return;
+            _go(_Screen.pairingSuccess);
+          },
           onExpired: () => _go(_Screen.pairingFailed),
           onBack: () => _go(_Screen.devices),
         );
@@ -743,7 +812,10 @@ class _AppRootState extends State<AppRoot> {
       case _Screen.forgotPassword:
         return _SimpleBackShell(
           onBack: () => _go(_Screen.login),
-          child: ForgotPasswordScreen(onBack: () => _go(_Screen.login)),
+          child: ForgotPasswordScreen(
+            api: _api,
+            onBack: () => _go(_Screen.login),
+          ),
         );
 
       case _Screen.legalPrivacyPolicy:

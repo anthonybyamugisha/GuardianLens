@@ -160,6 +160,53 @@ class DeviceAPITests(APITestCase):
         self.assertFalse(other_device.is_revoked)
 
 
+    def test_monitoring_toggle_pauses_and_resumes_family_devices(self):
+        self.device.monitoring_enabled = True
+        self.device.save()
+
+        paused = self.client.post(
+            "/api/devices/monitoring/", {"enabled": False}, format="json"
+        )
+        self.assertEqual(paused.status_code, status.HTTP_200_OK)
+        self.assertFalse(paused.data["enabled"])
+        self.device.refresh_from_db()
+        self.assertFalse(self.device.monitoring_enabled)
+
+        resumed = self.client.post(
+            "/api/devices/monitoring/", {"enabled": True}, format="json"
+        )
+        self.assertEqual(resumed.status_code, status.HTTP_200_OK)
+        self.device.refresh_from_db()
+        self.assertTrue(self.device.monitoring_enabled)
+
+    def test_monitoring_toggle_requires_a_boolean(self):
+        response = self.client.post(
+            "/api/devices/monitoring/", {"enabled": "yes"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_monitoring_toggle_excludes_other_families(self):
+        other = User.objects.create_user(
+            username="other@example.com",
+            email="other@example.com",
+            password="passw0rd123",
+        )
+        other_device = Device.objects.create(
+            family=Family.for_user(other),
+            name="Other phone",
+            monitoring_enabled=True,
+        )
+
+        response = self.client.post(
+            "/api/devices/monitoring/", {"enabled": False}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        other_device.refresh_from_db()
+        self.assertTrue(other_device.monitoring_enabled)
+
+
 class DeviceRuleAckTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(
@@ -187,6 +234,19 @@ class DeviceRuleAckTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["acknowledged_version"], 1)
         self.assertFalse(response.data["needs_acknowledgement"])
+
+    def test_child_rule_reports_paused_state(self):
+        self.as_child()
+        response = self.client.get("/api/device/rule/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data["monitoring_enabled"])
+
+        self.device.monitoring_enabled = True
+        self.device.save()
+        response = self.client.get("/api/device/rule/")
+
+        self.assertTrue(response.data["monitoring_enabled"])
 
     def test_child_cannot_ack_beyond_current_version(self):
         self.as_child()

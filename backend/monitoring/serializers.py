@@ -6,6 +6,10 @@ from monitoring.models import MonitoringRule
 
 class MonitoringRuleSerializer(serializers.ModelSerializer):
     needs_acknowledgement = serializers.BooleanField(read_only=True)
+    monitoring_enabled = serializers.BooleanField(
+        source="device.monitoring_enabled",
+        read_only=True,
+    )
 
     class Meta:
         model = MonitoringRule
@@ -17,6 +21,7 @@ class MonitoringRuleSerializer(serializers.ModelSerializer):
             "version",
             "acknowledged_version",
             "needs_acknowledgement",
+            "monitoring_enabled",
             "updated_at",
         ]
         read_only_fields = [
@@ -24,6 +29,7 @@ class MonitoringRuleSerializer(serializers.ModelSerializer):
             "version",
             "acknowledged_version",
             "needs_acknowledgement",
+            "monitoring_enabled",
             "updated_at",
         ]
 

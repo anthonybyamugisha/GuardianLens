@@ -123,11 +123,19 @@ class ApiClient {
     String? name,
     String? email,
     String? phoneNumber,
+    bool? pushNotificationsEnabled,
+    bool? emailSummaryEnabled,
   }) async {
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name;
     if (email != null) body['email'] = email;
     if (phoneNumber != null) body['phone_number'] = phoneNumber;
+    if (pushNotificationsEnabled != null) {
+      body['push_notifications_enabled'] = pushNotificationsEnabled;
+    }
+    if (emailSummaryEnabled != null) {
+      body['email_summary_enabled'] = emailSummaryEnabled;
+    }
     final data = await _send('PATCH', ApiConfig.mePath, body: body);
     return data is Map<String, dynamic> ? data : <String, dynamic>{};
   }
@@ -143,6 +151,42 @@ class ApiClient {
     );
   }
 
+  /// Sends a one-time reset code to the account's email address.
+  Future<void> requestPasswordReset(String email) async {
+    await _send(
+      'POST',
+      ApiConfig.passwordResetPath,
+      body: {'email': email.trim().toLowerCase()},
+    );
+  }
+
+  /// Exchanges the emailed code for a new password.
+  Future<void> confirmPasswordReset({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    await _send(
+      'POST',
+      ApiConfig.passwordResetConfirmPath,
+      body: {
+        'email': email.trim().toLowerCase(),
+        'token': token.trim(),
+        'new_password': newPassword,
+      },
+    );
+  }
+
+  /// Permanently deletes the signed-in parent's account.
+  Future<void> deleteAccount(String password) async {
+    await _send(
+      'POST',
+      ApiConfig.deleteAccountPath,
+      body: {'password': password},
+    );
+    clearSession();
+  }
+
   void clearSession() {
     _accessToken = null;
     _refreshToken = null;
@@ -155,6 +199,21 @@ class ApiClient {
 
   Future<List<Map<String, dynamic>>> fetchDevices() {
     return _list(ApiConfig.devicesPath);
+  }
+
+  /// Pauses or resumes monitoring on every device in the family.
+  Future<List<Map<String, dynamic>>> setMonitoringEnabled(bool enabled) async {
+    final data = await _send(
+      'POST',
+      ApiConfig.deviceMonitoringPath,
+      body: {'enabled': enabled},
+    );
+    if (data is Map && data['devices'] is List) {
+      return (data['devices'] as List)
+          .whereType<Map<String, dynamic>>()
+          .toList(growable: false);
+    }
+    return <Map<String, dynamic>>[];
   }
 
   Future<Map<String, dynamic>> revokeDevice(int id) async {
@@ -235,20 +294,33 @@ class ApiClient {
   // Internals
   // ---------------------------------------------------------------------------
 
+  /// Fetches every page so lists never silently stop at the backend's 25-item
+  /// page size. The backend supplies absolute `next` URLs; we keep only the
+  /// path/query so the configured base URL is always used.
   Future<List<Map<String, dynamic>>> _list(
     String path, {
     Map<String, String>? query,
   }) async {
-    final data = await _send('GET', path, query: query);
-    List<dynamic> items;
-    if (data is List) {
-      items = data;
-    } else if (data is Map && data['results'] is List) {
-      items = data['results'] as List;
-    } else {
-      return <Map<String, dynamic>>[];
+    final items = <Map<String, dynamic>>[];
+    var nextPath = path;
+    var nextQuery = query;
+
+    for (var page = 0; page < 20; page++) {
+      final data = await _send('GET', nextPath, query: nextQuery);
+      if (data is List) {
+        items.addAll(data.whereType<Map<String, dynamic>>());
+        break;
+      }
+      if (data is Map && data['results'] is List) {
+        items.addAll((data['results'] as List).whereType<Map<String, dynamic>>());
+      }
+      final next = data is Map ? data['next'] : null;
+      if (next is! String || next.isEmpty) break;
+      final uri = Uri.parse(next);
+      nextPath = uri.path;
+      nextQuery = uri.queryParameters.isEmpty ? null : uri.queryParameters;
     }
-    return items.whereType<Map<String, dynamic>>().toList();
+    return items;
   }
 
   Uri _uri(String path, [Map<String, String>? query]) {
