@@ -60,7 +60,7 @@ never silently stops at the first 25 items. The parent client rewrites absolute
 | `GET` | `/api/devices/` | List the family's devices |
 | `POST` | `/api/devices/monitoring/` | Pause/resume all active devices with `{"enabled": false\|true}` |
 | `POST` | `/api/devices/<id>/revoke/` | Unlink a device |
-| `POST` | `/api/pairing/codes/` | Issue a `GL-XXXX-XXXX` code (10 min TTL) |
+| `POST` | `/api/pairing/codes/` | Issue a `GL-XXXX-XXXX` code (10 min TTL), its QR payload and remaining seconds |
 | `GET`/`PATCH` | `/api/devices/<id>/rule/` | Read or update the monitoring rule |
 | `GET` | `/api/events/` | Event history (`category`, `risk_level`, `device`) |
 | `GET` | `/api/alerts/` | Alerts (`status`, `risk_level`, `device`) |
@@ -82,7 +82,10 @@ never silently stops at the first 25 items. The parent client rewrites absolute
 ```
 
 The response is `{ "device": { ... }, "credential": "<id>.<secret>" }`. The
-plaintext secret is shown once.
+plaintext secret is shown once. Code issuance returns `id`, `code`,
+`qr_payload` (the same code, rendered as a QR image by the parent app),
+`expires_at`, `expires_in_seconds` and `created_at`. The parent shows a live
+countdown and progress bar, and can retry issuance at any time.
 
 ### Monitoring rule
 

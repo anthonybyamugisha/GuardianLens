@@ -16,9 +16,12 @@ class PairingCodeCreateView(generics.GenericAPIView):
     def post(self, request, *args, **kwargs):
         family = family_for(request.user)
         record, code = PairingCode.issue(family)
-        data = PairingCodeSerializer(record).data
-        data["code"] = code
-        return Response(data, status=status.HTTP_201_CREATED)
+        # The plaintext code is not stored, so attach it only for this response.
+        record.plain_code = code
+        return Response(
+            PairingCodeSerializer(record).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class PairingRedeemView(generics.GenericAPIView):

@@ -125,6 +125,9 @@ class PairingAPITests(APITestCase):
         data = self.issue_code()
 
         self.assertTrue(data["code"].startswith("GL-"))
+        self.assertEqual(data["qr_payload"], data["code"])
+        self.assertGreater(data["expires_in_seconds"], 0)
+        self.assertLessEqual(data["expires_in_seconds"], 600)
         self.assertEqual(PairingCode.objects.count(), 1)
         record = PairingCode.objects.get()
         self.assertNotEqual(record.code_hash, data["code"])

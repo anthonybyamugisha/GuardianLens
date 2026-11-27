@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/fields.dart';
+import '../widgets/qr_code.dart';
 
 class PairingScreen extends StatefulWidget {
   PairingScreen({
@@ -29,7 +30,9 @@ class PairingScreen extends StatefulWidget {
 
 class _PairingScreenState extends State<PairingScreen> {
   String _code = '------';
+  String _qrPayload = '';
   int _seconds = 0;
+  int _totalSeconds = 600;
   bool _loading = true;
   String? _error;
   DateTime? _expiresAt;
@@ -73,15 +76,19 @@ class _PairingScreenState extends State<PairingScreen> {
       final data = await widget.api.issuePairingCode();
       if (!mounted) return;
       final code = (data['code'] as String?)?.trim() ?? '';
+      final qrPayload = (data['qr_payload'] as String?)?.trim() ?? code;
       final rawExpiry = data['expires_at'] as String?;
       final expiresAt = (rawExpiry == null ? null : DateTime.tryParse(rawExpiry))
               ?.toLocal() ??
           DateTime.now().add(const Duration(minutes: 10));
       final remaining = expiresAt.difference(DateTime.now()).inSeconds;
+      final total = _asInt(data['expires_in_seconds']) ?? 600;
       setState(() {
         _code = code.isEmpty ? '------' : code;
+        _qrPayload = code.isEmpty ? '' : qrPayload;
         _expiresAt = expiresAt;
         _seconds = remaining <= 0 ? 0 : remaining;
+        _totalSeconds = total <= 0 ? 600 : total;
         _loading = false;
       });
       _timer?.cancel();
@@ -100,6 +107,13 @@ class _PairingScreenState extends State<PairingScreen> {
         _error = 'Could not create a pairing code. Try again.';
       });
     }
+  }
+
+  static int? _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
   }
 
   Future<void> _copyCode() async {
@@ -235,12 +249,66 @@ class _PairingScreenState extends State<PairingScreen> {
                       ),
                     ],
                   ),
+                  if (!_loading) ...[
+                    SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: (_seconds / _totalSeconds).clamp(0.0, 1.0),
+                        minHeight: 5,
+                        backgroundColor: context.colors.borderSubtle,
+                        color: expired ? AppColors.dangerRedLight : AppColors.primaryBlue,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
+            if (!_loading && _qrPayload.isNotEmpty && !expired) ...[
+              SizedBox(height: 16),
+              Container(
+                padding: EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+                decoration: BoxDecoration(
+                  color: context.colors.cardBackground,
+                  border: Border.all(color: context.colors.borderSubtle),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      'Or scan this code',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: context.colors.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 12),
+                    QrCodeView(value: _qrPayload, size: 152),
+                    SizedBox(height: 10),
+                    Text(
+                      'Any QR reader will show the same code. You can still '
+                      'type it on the child device.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.5,
+                        color: context.colors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_error != null) ...[
               SizedBox(height: 16),
               ErrorBanner(message: _error!),
+              SizedBox(height: 8),
+              Text(
+                'Check your connection and try again.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: context.colors.textMuted),
+              ),
             ],
             SizedBox(height: 32),
             Text(
@@ -256,8 +324,9 @@ class _PairingScreenState extends State<PairingScreen> {
             SizedBox(height: 16),
             _Step(
               number: '2',
-              title: 'Enter the code',
-              text: 'Type the code above when prompted on their device.',
+              title: 'Enter or scan the code',
+              text: 'Type the code above, or scan the QR image, when prompted '
+                  'on their device.',
             ),
             SizedBox(height: 32),
             PrimaryButton(
@@ -279,10 +348,23 @@ class _PairingScreenState extends State<PairingScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.refresh, size: 17),
+                    if (_loading)
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      Icon(Icons.refresh, size: 17),
                     SizedBox(width: 8),
                     Text(
-                      expired ? 'Code expired — generate a new one' : 'Generate new code',
+                      _loading
+                          ? 'Requesting a new code...'
+                          : expired
+                              ? 'Code expired — generate a new one'
+                              : _error != null
+                                  ? 'Retry code request'
+                                  : 'Generate new code',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                     ),
                   ],
