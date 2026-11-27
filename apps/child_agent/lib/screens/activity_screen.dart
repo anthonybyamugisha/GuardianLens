@@ -65,7 +65,7 @@ class ActivityScreen extends StatelessWidget {
                             width: 44,
                             height: 44,
                             decoration: BoxDecoration(
-                              color: activity.color.withOpacity(.1),
+                              color: activity.color.withValues(alpha: .1),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(

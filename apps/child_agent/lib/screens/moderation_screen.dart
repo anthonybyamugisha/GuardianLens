@@ -13,6 +13,7 @@ import '../services/event_queue.dart';
 import '../services/moderator.dart';
 import '../services/monitor_controller.dart';
 import '../services/rule_cache.dart';
+import '../theme.dart';
 import '../widgets/unsafe_warning.dart';
 import 'settings_screen.dart';
 
@@ -496,30 +497,54 @@ class _ModerationScreenState extends State<ModerationScreen> {
     final ready = _classifier != null;
     final rule = _rule;
     final paused = rule?.isPaused ?? false;
+    final colors = context.colors;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('GuardianLens'),
-        actions: [
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () {
-              final navigator = Navigator.of(context);
-              navigator.push(
-                MaterialPageRoute<void>(
-                  builder: (_) => ChildSettingsScreen(
-                    onBack: () => navigator.pop(),
+      backgroundColor: colors.pageBackground,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'GuardianLens',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: colors.textFaint,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Protection',
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      ),
+                    ],
                   ),
                 ),
-              );
-            },
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
+                IconButton(
+                  tooltip: 'Settings',
+                  icon: const Icon(Icons.settings_outlined),
+                  color: colors.textSecondary,
+                  onPressed: () {
+                    final navigator = Navigator.of(context);
+                    navigator.push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChildSettingsScreen(
+                          onBack: () => navigator.pop(),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
           _StatusCard(
             ready: ready,
             monitoring: _monitoring,
@@ -606,13 +631,17 @@ class _ModerationScreenState extends State<ModerationScreen> {
           if (_lastResult != null) _ResultCard(result: _lastResult!),
           if (_warnings > 0) ...[
             const SizedBox(height: 8),
-            Text('Warnings shown: $_warnings',
-                style: const TextStyle(color: Colors.red)),
+            Text(
+              'Warnings shown: $_warnings',
+              style: TextStyle(color: AppColors.dangerRedLight),
+            ),
           ],
           if (_reported > 0) ...[
             const SizedBox(height: 4),
-            Text('Reports sent: $_reported',
-                style: const TextStyle(color: Color(0xFF15803D))),
+            Text(
+              'Reports sent: $_reported',
+              style: TextStyle(color: AppColors.successGreen),
+            ),
           ],
           if (_reportNote != null) ...[
             const SizedBox(height: 6),
@@ -620,14 +649,46 @@ class _ModerationScreenState extends State<ModerationScreen> {
               _reportNote!,
               style: TextStyle(
                 fontSize: 12,
-                color: _reportFailed
-                    ? const Color(0xFFB45309)
-                    : const Color(0xFF15803D),
+                color: _reportFailed ? AppColors.warningOrange : AppColors.successGreen,
               ),
             ),
           ],
-        ],
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// Shared panel styling so child screens use the same cards as the parent app.
+class _Panel extends StatelessWidget {
+  const _Panel({
+    required this.child,
+    this.color,
+    this.padding = const EdgeInsets.all(18),
+  });
+
+  final Widget child;
+  final Color? color;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final tinted = color != null;
+
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color ?? colors.cardBackground,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: tinted ? Colors.transparent : colors.borderSubtle,
+        ),
+        boxShadow: const [AppShadows.card],
+      ),
+      child: child,
     );
   }
 }
@@ -655,8 +716,10 @@ class _ConnectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final rule = this.rule;
     final synced = rule != null && !rule.needsAcknowledgement;
+    final colors = context.colors;
 
-    return Card(
+    return _Panel(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -664,12 +727,19 @@ class _ConnectionCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.phonelink_lock_outlined, size: 20),
+                Icon(
+                  Icons.phonelink_lock_outlined,
+                  size: 20,
+                  color: AppColors.primaryBlue,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     session.deviceName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: colors.textPrimary,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -691,13 +761,16 @@ class _ConnectionCard extends StatelessWidget {
                   ? 'Fetching your parent’s settings…'
                   : 'Sensitivity: ${rule.sensitivityLabel} · '
                       'Sampling every ${rule.sampleInterval.inSeconds}s',
-              style: const TextStyle(fontSize: 12),
+              style: TextStyle(fontSize: 12, color: colors.textSecondary),
             ),
             if (rule != null && rule.isPaused) ...[
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Monitoring paused by your parent.',
-                style: TextStyle(fontSize: 12, color: Color(0xFFB45309)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.warningOrange,
+                ),
               ),
             ],
             const SizedBox(height: 6),
@@ -709,8 +782,8 @@ class _ConnectionCard extends StatelessWidget {
                       : Icons.sync_problem_outlined,
                   size: 14,
                   color: synced
-                      ? const Color(0xFF15803D)
-                      : const Color(0xFFB45309),
+                      ? AppColors.successGreen
+                      : AppColors.warningOrange,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -723,20 +796,20 @@ class _ConnectionCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       color: synced
-                          ? const Color(0xFF15803D)
-                          : const Color(0xFFB45309),
+                          ? AppColors.successGreen
+                          : AppColors.warningOrange,
                     ),
                   ),
                 ),
                 if (pendingEvents > 0)
                   Text(
                     '$pendingEvents queued',
-                    style: const TextStyle(fontSize: 11),
+                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
                   ),
                 if (rule != null && rule.monitoredPackages.isNotEmpty)
                   Text(
                     '${rule.monitoredPackages.length} apps',
-                    style: const TextStyle(fontSize: 11),
+                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
                   ),
               ],
             ),
@@ -744,9 +817,9 @@ class _ConnectionCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 error!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
-                  color: Color(0xFFB45309),
+                  color: AppColors.warningOrange,
                 ),
               ),
             ],
@@ -773,26 +846,31 @@ class _OfflineBanner extends StatelessWidget {
     final detail = pending > 0
         ? '$message $pending report${pending == 1 ? '' : 's'} waiting to sync.'
         : message;
+    final colors = context.colors;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7ED),
-        border: Border.all(color: const Color(0xFFFED7AA)),
-        borderRadius: BorderRadius.circular(12),
+        color: colors.softAmberBg,
+        border: Border.all(color: colors.calloutBorder),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
-          const Icon(Icons.cloud_off_outlined,
-              size: 18, color: Color(0xFFB45309)),
+          Icon(
+            Icons.cloud_off_outlined,
+            size: 18,
+            color: AppColors.warningOrange,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               detail,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
-                color: Color(0xFF9A3412),
+                color: colors.textPrimary,
               ),
             ),
           ),
@@ -826,34 +904,43 @@ class _StatusCard extends StatelessWidget {
     final String subtitle;
     if (error != null) {
       icon = Icons.error_outline;
-      color = const Color(0xFFB91C1C);
+      color = AppColors.dangerRed;
       title = 'Something went wrong';
       subtitle = error!;
     } else if (paused) {
       icon = Icons.pause_circle_outline;
-      color = const Color(0xFFB45309);
+      color = AppColors.warningOrange;
       title = 'Paused by parent';
       subtitle = 'Monitoring is paused for this device';
     } else if (monitoring) {
       icon = Icons.shield;
-      color = const Color(0xFF15803D);
+      color = AppColors.successGreen;
       title = 'Protection active';
       subtitle = 'Sampling the screen regularly';
     } else if (ready) {
       icon = Icons.verified_user_outlined;
-      color = const Color(0xFF2563EB);
+      color = AppColors.primaryBlue;
       title = 'Ready';
       subtitle = 'Classes: ${labels.join(", ")}';
     } else {
       icon = Icons.hourglass_top;
-      color = const Color(0xFFB45309);
+      color = AppColors.warningOrange;
       title = 'Starting up';
       subtitle = 'Loading the on-device model…';
     }
-    return Card(
+    final colors = context.colors;
+
+    return _Panel(
+      padding: EdgeInsets.zero,
       child: ListTile(
         leading: Icon(icon, color: color, size: 36),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: colors.textPrimary,
+          ),
+        ),
         subtitle: Text(subtitle),
       ),
     );
@@ -875,14 +962,22 @@ class _AppControlsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    final colors = context.colors;
+
+    return _Panel(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('App schedule & limits',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            Text(
+              'App schedule & limits',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
+            ),
             const SizedBox(height: 8),
             if (explanations.isEmpty)
               const Text(
@@ -896,8 +991,11 @@ class _AppControlsCard extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.schedule,
-                          size: 14, color: Color(0xFF2563EB)),
+                      const Icon(
+                        Icons.schedule,
+                        size: 14,
+                        color: AppColors.primaryBlue,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -914,19 +1012,16 @@ class _AppControlsCard extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: blocked
-                      ? const Color(0xFFFFF7ED)
-                      : const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(10),
+                  color: blocked ? colors.softAmberBg : colors.softGreenSurface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colors.borderSubtle),
                 ),
                 child: Text(
                   status!,
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.4,
-                    color: blocked
-                        ? const Color(0xFF9A3412)
-                        : const Color(0xFF15803D),
+                    color: colors.textPrimary,
                   ),
                 ),
               ),
@@ -959,14 +1054,22 @@ class _ConfigCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    final colors = context.colors;
+
+    return _Panel(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Configuration',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            Text(
+              'Configuration',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
+            ),
             const SizedBox(height: 8),
             Text('Input size: '
                 '${ModerationConfig.imageSize}×${ModerationConfig.imageSize}'),
@@ -987,17 +1090,24 @@ class _ResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color:
-          result.isUnsafe ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7),
+    final colors = context.colors;
+
+    return _Panel(
+      padding: EdgeInsets.zero,
+      color: result.isUnsafe ? colors.paleRedSurface : colors.paleGreenSurface,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Last result: ${result.label}',
-                style: const TextStyle(
-                    fontSize: 18, fontWeight: FontWeight.w700)),
+            Text(
+              'Last result: ${result.label}',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
+            ),
             const SizedBox(height: 6),
             Text('P(unsafe) = ${result.unsafeProbability.toStringAsFixed(3)}'),
             Text('Inference: ${result.elapsed.inMilliseconds} ms'),

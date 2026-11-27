@@ -25,10 +25,8 @@ class GuardianLensChildApp extends StatelessWidget {
       builder: (context, mode, _) => MaterialApp(
         title: 'GuardianLens',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorSchemeSeed: const Color(0xFF2563EB),
-          useMaterial3: true,
-        ),
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
         themeMode: mode,
         home: ChildAppRoot(httpClient: httpClient),
       ),
