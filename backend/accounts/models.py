@@ -4,10 +4,19 @@ from django.db import models
 
 
 class User(AbstractUser):
+    class EmailSummaryFrequency(models.TextChoices):
+        DAILY = "daily", "Daily"
+        WEEKLY = "weekly", "Weekly"
+
     email = models.EmailField(unique=True)
     phone_number = models.CharField(max_length=20, blank=True)
     push_notifications_enabled = models.BooleanField(default=True)
     email_summary_enabled = models.BooleanField(default=True)
+    email_summary_frequency = models.CharField(
+        max_length=10,
+        choices=EmailSummaryFrequency.choices,
+        default=EmailSummaryFrequency.DAILY,
+    )
 
     def __str__(self):
         return self.username

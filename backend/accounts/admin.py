@@ -14,6 +14,9 @@ class GuardianLensUserAdmin(UserAdmin):
             {
                 "fields": (
                     "phone_number",
+                    "push_notifications_enabled",
+                    "email_summary_enabled",
+                    "email_summary_frequency",
                 )
             },
         ),

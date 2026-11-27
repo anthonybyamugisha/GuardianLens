@@ -158,11 +158,20 @@ STATIC_URL = 'static/'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# Django's core setting is EMAIL_BACKEND. In development we print messages to
+# the console so password resets and scheduled summaries work without SMTP.
+# Override EMAIL_BACKEND / DEFAULT_FROM_EMAIL in the environment for deployment.
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND",
+    (
+        "django.core.mail.backends.console.EmailBackend"
+        if DEBUG
+        else "django.core.mail.backends.smtp.EmailBackend"
+    ),
+)
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", "GuardianLens <noreply@guardianlens.local>"
+)
 
 
 CORS_ALLOW_ALL_ORIGINS = True

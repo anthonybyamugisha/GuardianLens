@@ -125,6 +125,7 @@ class ApiClient {
     String? phoneNumber,
     bool? pushNotificationsEnabled,
     bool? emailSummaryEnabled,
+    String? emailSummaryFrequency,
   }) async {
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name;
@@ -135,6 +136,9 @@ class ApiClient {
     }
     if (emailSummaryEnabled != null) {
       body['email_summary_enabled'] = emailSummaryEnabled;
+    }
+    if (emailSummaryFrequency != null) {
+      body['email_summary_frequency'] = emailSummaryFrequency;
     }
     final data = await _send('PATCH', ApiConfig.mePath, body: body);
     return data is Map<String, dynamic> ? data : <String, dynamic>{};

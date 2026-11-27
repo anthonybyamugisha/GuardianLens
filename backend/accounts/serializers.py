@@ -28,6 +28,7 @@ class UserSerializer(serializers.ModelSerializer):
             "phone_number",
             "push_notifications_enabled",
             "email_summary_enabled",
+            "email_summary_frequency",
             "family",
             "date_joined",
         ]

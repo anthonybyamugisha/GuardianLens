@@ -1,12 +1,15 @@
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.core.management import call_command
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase, APIRequestFactory
 
 from accounts.dev_auth import DEMO_USERNAME, DevUserAuthentication
 from accounts.models import Family, User
+from devices.models import Device
+from moderation.models import ModerationEvent
 
 
 class FamilyTests(TestCase):
@@ -397,3 +400,99 @@ class DeleteAccountTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
         self.assertFalse(Family.objects.filter(pk=family.pk).exists())
+
+
+class EmailSummaryCommandTests(APITestCase):
+    def setUp(self):
+        mail.outbox.clear()
+        self.user = User.objects.create_user(
+            username="parent@example.com",
+            email="parent@example.com",
+            password="passw0rd123",
+        )
+        self.family = Family.for_user(self.user)
+        self.device = Device.objects.create(
+            family=self.family, name="Alex phone", monitoring_enabled=True
+        )
+        self.other_user = User.objects.create_user(
+            username="other@example.com",
+            email="other@example.com",
+            password="passw0rd123",
+        )
+
+    def add_event(self):
+        return ModerationEvent.objects.create(
+            family=self.family,
+            device=self.device,
+            category="sexual",
+            risk_level="high",
+            decision_reason="visual",
+        )
+
+    def test_sends_only_to_opted_in_users_with_recent_activity(self):
+        self.add_event()
+        self.other_user.email_summary_enabled = False
+        self.other_user.save(update_fields=["email_summary_enabled"])
+
+        call_command("send_email_summaries", "--frequency", "daily")
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        self.assertIn("daily summary", mail.outbox[0].subject)
+        self.assertIn("Alex phone", mail.outbox[0].body)
+    def test_digest_contains_only_the_users_family(self):
+        self.add_event()
+        other_family = Family.for_user(self.other_user)
+        other_device = Device.objects.create(
+            family=other_family, name="Other phone", monitoring_enabled=True
+        )
+        ModerationEvent.objects.create(
+            family=other_family,
+            device=other_device,
+            category="violence",
+            risk_level="high",
+            decision_reason="visual",
+        )
+
+        call_command("send_email_summaries", "--frequency", "daily")
+
+        self.assertEqual(len(mail.outbox), 2)
+        own_message = next(
+            message for message in mail.outbox if message.to == [self.user.email]
+        )
+        self.assertIn("Alex phone", own_message.body)
+        self.assertNotIn("Other phone", own_message.body)
+
+    def test_respects_the_saved_frequency(self):
+        self.add_event()
+        self.user.email_summary_frequency = User.EmailSummaryFrequency.WEEKLY
+        self.user.save(update_fields=["email_summary_frequency"])
+
+        call_command("send_email_summaries", "--frequency", "daily")
+        self.assertEqual(len(mail.outbox), 0)
+
+        call_command("send_email_summaries", "--frequency", "weekly")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("weekly summary", mail.outbox[0].subject)
+
+    def test_dry_run_does_not_send(self):
+        self.add_event()
+
+        call_command("send_email_summaries", "--frequency", "daily", "--dry-run")
+
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_me_accepts_the_summary_frequency(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.patch(
+            "/api/auth/me/",
+            {
+                "email_summary_enabled": True,
+                "email_summary_frequency": "weekly",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email_summary_frequency, "weekly")

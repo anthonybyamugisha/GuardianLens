@@ -267,16 +267,21 @@ class NotificationSettingsScreen extends StatefulWidget {
     required this.onBack,
     required this.pushEnabled,
     required this.emailSummariesEnabled,
+    required this.emailSummaryFrequency,
     required this.onChange,
   });
 
   final VoidCallback onBack;
   final bool pushEnabled;
   final bool emailSummariesEnabled;
+  final String emailSummaryFrequency;
 
-  /// Persists both choices to the parent's account.
-  final Future<void> Function({required bool push, required bool summary})
-      onChange;
+  /// Persists all three choices to the parent's account.
+  final Future<void> Function({
+    required bool push,
+    required bool summary,
+    required String frequency,
+  }) onChange;
 
   @override
   State<NotificationSettingsScreen> createState() =>
@@ -286,24 +291,32 @@ class NotificationSettingsScreen extends StatefulWidget {
 class _NotificationSettingsScreenState extends State<NotificationSettingsScreen> {
   late bool _push = widget.pushEnabled;
   late bool _summary = widget.emailSummariesEnabled;
+  late String _frequency = widget.emailSummaryFrequency;
   bool _saving = false;
   String? _error;
 
   Future<void> _update({
     required bool push,
     required bool summary,
+    String? frequency,
   }) async {
     if (_saving) return;
+    final nextFrequency = frequency ?? _frequency;
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await widget.onChange(push: push, summary: summary);
+      await widget.onChange(
+        push: push,
+        summary: summary,
+        frequency: nextFrequency,
+      );
       if (!mounted) return;
       setState(() {
         _push = push;
         _summary = summary;
+        _frequency = nextFrequency;
         _saving = false;
       });
     } catch (_) {
@@ -337,10 +350,39 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
           ),
           SettingsToggleRow(
             title: 'Email summaries',
-            detail: 'Weekly wrap-ups of digital wellbeing',
+            detail: 'A digest of recent activity and alerts',
             value: _summary,
             onChanged: () => _update(push: _push, summary: !_summary),
           ),
+          if (_summary) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Summary frequency',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: context.colors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final option in ['daily', 'weekly'])
+                  ChoiceChip(
+                    label: Text(option == 'daily' ? 'Daily' : 'Weekly'),
+                    selected: _frequency == option,
+                    onSelected: _saving
+                        ? null
+                        : (_) => _update(
+                              push: _push,
+                              summary: _summary,
+                              frequency: option,
+                            ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

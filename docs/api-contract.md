@@ -52,7 +52,7 @@ never silently stops at the first 25 items. The parent client rewrites absolute
 | `POST` | `/api/auth/register/` | Create the parent account |
 | `POST` | `/api/auth/login/` | Issue the JWT pair and return the user |
 | `POST` | `/api/auth/token/refresh/` | Refresh an access token |
-| `GET`/`PATCH` | `/api/auth/me/` | Read or update name, email, phone, `push_notifications_enabled` and `email_summary_enabled` |
+| `GET`/`PATCH` | `/api/auth/me/` | Read or update name, email, phone, `push_notifications_enabled`, `email_summary_enabled` and `email_summary_frequency` (`daily`/`weekly`) |
 | `POST` | `/api/auth/change-password/` | Change the password (min 8 characters) |
 | `POST` | `/api/auth/password-reset/` | Email a single-use reset code (`{"email": "..."}`) |
 | `POST` | `/api/auth/password-reset/confirm/` | Redeem `{email, token, new_password}` |
@@ -129,3 +129,12 @@ effect without restarting the app.
 `event_id` is a client-generated UUID and makes the upload idempotent; a repeat
 returns `200` instead of `201`. Uploading an event also creates the matching
 alert, which the parent app lists and can mark resolved.
+
+## Email summaries
+
+`email_summary_enabled` controls whether a parent receives a digest;
+`email_summary_frequency` selects `daily` (last 24 hours) or `weekly` (last 7
+days). Digests are produced by `python manage.py send_email_summaries`, which
+accepts `--frequency daily|weekly`, `--user-id <id>` and `--dry-run`. Schedule it
+with cron or Windows Task Scheduler; no in-process worker is required. Empty
+windows send no email. See `docs/scheduling.md` for example schedules.

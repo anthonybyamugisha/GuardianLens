@@ -477,10 +477,12 @@ class _AppRootState extends State<AppRoot> {
   Future<void> _updateNotificationPrefs({
     required bool push,
     required bool summary,
+    required String frequency,
   }) async {
     final data = await _api.updateProfile(
       pushNotificationsEnabled: push,
       emailSummaryEnabled: summary,
+      emailSummaryFrequency: frequency,
     );
     if (!mounted) return;
     setState(() => _profile = data);
@@ -772,6 +774,8 @@ class _AppRootState extends State<AppRoot> {
         return NotificationSettingsScreen(
           pushEnabled: _profile?['push_notifications_enabled'] != false,
           emailSummariesEnabled: _profile?['email_summary_enabled'] != false,
+          emailSummaryFrequency:
+              (_profile?['email_summary_frequency'] as String?) ?? 'daily',
           onChange: _updateNotificationPrefs,
           onBack: () => _go(_Screen.settings),
         );
