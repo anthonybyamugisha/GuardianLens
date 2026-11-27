@@ -196,6 +196,7 @@ if DISABLE_AUTH:
     # be attributed to the shared demo user instead of the device.
     REST_FRAMEWORK["DEFAULT_AUTHENTICATION_CLASSES"] = [
         "devices.authentication.DeviceCredentialAuthentication",
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
         "accounts.dev_auth.DevUserAuthentication",
     ]
     REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] = [

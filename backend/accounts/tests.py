@@ -1,7 +1,8 @@
 from django.test import TestCase
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APITestCase, APIRequestFactory
 
+from accounts.dev_auth import DEMO_USERNAME, DevUserAuthentication
 from accounts.models import Family, User
 
 
@@ -256,3 +257,22 @@ class ChangePasswordTests(APITestCase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class DevUserAuthenticationTests(TestCase):
+    """The DISABLE_AUTH bypass must not hide a real signed-in parent."""
+
+    def test_anonymous_request_becomes_the_demo_user(self):
+        request = APIRequestFactory().get("/api/devices/")
+
+        user, _ = DevUserAuthentication().authenticate(request)
+
+        self.assertEqual(user.username, DEMO_USERNAME)
+
+    def test_request_with_a_token_is_left_to_jwt_authentication(self):
+        request = APIRequestFactory().get(
+            "/api/devices/",
+            HTTP_AUTHORIZATION="Bearer some-token",
+        )
+
+        self.assertIsNone(DevUserAuthentication().authenticate(request))

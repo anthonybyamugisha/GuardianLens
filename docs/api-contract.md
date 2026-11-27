@@ -20,13 +20,17 @@ Both clients live under `apps/`; the backend is the Django project under
 
 Parent tokens come from `POST /api/auth/login/` (`access` + `refresh`). When an
 access token expires the parent app refreshes once with
-`POST /api/auth/token/refresh/` and retries the request. A child credential is
-issued once by `POST /api/pairing/redeem/` and stored on the device; a revoked
+`POST /api/auth/token/refresh/` and retries the request. The pair is stored on
+the device, so reopening the app resumes the session by calling
+`GET /api/auth/me/` with the saved access token. A child credential is issued
+once by `POST /api/pairing/redeem/` and stored on the device; a revoked
 credential answers `401`/`403`, and the child returns to pairing.
 
-Developers may set `DISABLE_AUTH=1` in `backend/.env` to treat parent requests
-as a shared demo user. Device credentials are still checked first, so child
-uploads keep their device attribution. Test runs always use real permissions.
+Developers may set `DISABLE_AUTH=1` in `backend/.env` to treat requests
+without an `Authorization` header as a shared demo user. Device credentials and
+parent Bearer tokens are still checked first, so a signed-in parent sees their
+own family and child uploads keep their device attribution. Test runs always use
+real permissions.
 
 ## Lists and pagination
 
