@@ -1,0 +1,116 @@
+# API contract
+
+The contract the Flutter parent app and the on-device child agent rely on.
+Both clients live under `apps/`; the backend is the Django project under
+`backend/`.
+
+## Base URL
+
+| Client | Default | Override |
+|---|---|---|
+| Parent app | `http://127.0.0.1:8000` | `--dart-define=API_BASE_URL=...` |
+| Child agent | `http://10.0.2.2:8000` (Android emulator host) | `--dart-define=API_BASE_URL=http://<lan-ip>:8000` |
+
+## Authentication
+
+| Caller | Header |
+|---|---|
+| Parent app | `Authorization: Bearer <access token>` |
+| Child agent | `Authorization: Device <device id>.<secret>` |
+
+Parent tokens come from `POST /api/auth/login/` (`access` + `refresh`). When an
+access token expires the parent app refreshes once with
+`POST /api/auth/token/refresh/` and retries the request. A child credential is
+issued once by `POST /api/pairing/redeem/` and stored on the device; a revoked
+credential answers `401`/`403`, and the child returns to pairing.
+
+Developers may set `DISABLE_AUTH=1` in `backend/.env` to treat parent requests
+as a shared demo user. Device credentials are still checked first, so child
+uploads keep their device attribution. Test runs always use real permissions.
+
+## Lists and pagination
+
+All list endpoints use page-number pagination (25 per page, `?page_size=` up to
+100) and return:
+
+```json
+{ "count": 2, "next": null, "previous": null, "results": [ ... ] }
+```
+
+Both clients unwrap `results`.
+
+## Parent endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/auth/register/` | Create the parent account |
+| `POST` | `/api/auth/login/` | Issue the JWT pair and return the user |
+| `POST` | `/api/auth/token/refresh/` | Refresh an access token |
+| `GET`/`PATCH` | `/api/auth/me/` | Read or update name, email and phone |
+| `POST` | `/api/auth/change-password/` | Change the password (min 8 characters) |
+| `GET` | `/api/devices/` | List the family's devices |
+| `POST` | `/api/devices/<id>/revoke/` | Unlink a device |
+| `POST` | `/api/pairing/codes/` | Issue a `GL-XXXX-XXXX` code (10 min TTL) |
+| `GET`/`PATCH` | `/api/devices/<id>/rule/` | Read or update the monitoring rule |
+| `GET` | `/api/events/` | Event history (`category`, `risk_level`, `device`) |
+| `GET` | `/api/alerts/` | Alerts (`status`, `risk_level`, `device`) |
+| `GET`/`PATCH` | `/api/alerts/<id>/` | Read an alert or set `status: "resolved"` |
+
+## Child endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/pairing/redeem/` | Exchange a code for a device credential |
+| `GET` | `/api/device/rule/` | Fetch the rule that applies to this device |
+| `POST` | `/api/device/rule/ack/` | Record the applied rule `version` |
+| `POST` | `/api/events/` | Upload a moderation decision |
+
+### Redeem
+
+```json
+{ "code": "GL-ABCD-EFGH", "name": "Alex phone", "platform": "android" }
+```
+
+The response is `{ "device": { ... }, "credential": "<id>.<secret>" }`. The
+plaintext secret is shown once.
+
+### Monitoring rule
+
+```json
+{
+  "sensitivity": "standard",
+  "sample_interval_seconds": 7,
+  "monitored_packages": ["com.google.android.youtube"],
+  "version": 4,
+  "acknowledged_version": 3,
+  "needs_acknowledgement": true
+}
+```
+
+`sensitivity` is `low`, `standard` or `strict`; the parent UI labels these Low,
+Balanced and Strict. The child maps them to a local decision threshold
+(0.60, 0.40 and 0.25) and clamps the sample interval to 5–10 seconds. After
+applying a rule the child POSTs `{ "version": 4 }` to the ack endpoint.
+
+The child polls the rule every minute while running, so parent changes take
+effect without restarting the app.
+
+### Event upload
+
+```json
+{
+  "event_id": "11111111-1111-4111-8111-111111111111",
+  "occurred_at": "2026-11-18T10:30:00Z",
+  "category": "sexual",
+  "risk_level": "high",
+  "probability": 0.93,
+  "threshold": 0.4,
+  "decision_reason": "visual",
+  "warning_shown": true,
+  "details": { "model": "moderator_int8", "label": "unsafe" }
+}
+```
+
+`event_id` is a client-generated UUID and makes the upload idempotent; a repeat
+returns `200` instead of `201`. Uploading an event also creates the matching
+alert, which the parent app lists and can mark resolved.
