@@ -158,3 +158,81 @@ class DeviceAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
         other_device.refresh_from_db()
         self.assertFalse(other_device.is_revoked)
+
+
+class DeviceRuleAckTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="parent@example.com",
+            email="parent@example.com",
+            password="passw0rd123",
+        )
+        self.family = Family.for_user(self.user)
+        self.device = Device.objects.create(family=self.family, name="Child phone")
+        self.secret = self.device.issue_credential()
+        self.device.mark_paired()
+        self.credential = f"Device {self.device.pk}.{self.secret}"
+
+    def as_child(self):
+        return self.client.credentials(HTTP_AUTHORIZATION=self.credential)
+
+    def test_child_can_ack_rule_version(self):
+        self.as_child()
+        response = self.client.post(
+            "/api/device/rule/ack/",
+            {"version": 1},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["acknowledged_version"], 1)
+        self.assertFalse(response.data["needs_acknowledgement"])
+
+    def test_child_cannot_ack_beyond_current_version(self):
+        self.as_child()
+        response = self.client.post(
+            "/api/device/rule/ack/",
+            {"version": 99},
+            format="json",
+        )
+
+        # The backend clamps to the current rule version instead of trusting
+        # the child's number.
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["acknowledged_version"], 1)
+        self.assertFalse(response.data["needs_acknowledgement"])
+
+
+class DeviceRevocationTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="parent@example.com",
+            email="parent@example.com",
+            password="passw0rd123",
+        )
+        self.family = Family.for_user(self.user)
+        self.device = Device.objects.create(family=self.family, name="Child phone")
+
+    def as_parent(self):
+        self.client.force_authenticate(self.user)
+        return self.client
+
+    def test_revoke_excludes_other_families(self):
+        other = User.objects.create_user(
+            username="other@example.com",
+            email="other@example.com",
+            password="passw0rd123",
+        )
+        other_device = Device.objects.create(family=Family.for_user(other), name="Other phone")
+
+        response = self.as_parent().post(f"/api/devices/{other_device.pk}/revoke/")
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_device_revoke_status(self):
+        response = self.as_parent().post(f"/api/devices/{self.device.pk}/revoke/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.device.refresh_from_db()
+        self.assertTrue(self.device.is_revoked)
+        self.assertEqual(self.device.credential_hash, "")

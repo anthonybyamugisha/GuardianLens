@@ -10,6 +10,11 @@ class CanReadOrIngestEvents(permissions.BasePermission):
 
     def has_permission(self, request, view):
         if request.method == "POST":
+            # Accept paired device credentials
             device = request.auth
-            return isinstance(device, Device) and device.is_paired
+            if isinstance(device, Device) and device.is_paired:
+                return True
+            # Also accept authenticated parents
+            return bool(request.user and request.user.is_authenticated)
+        # GET/other methods: parent auth only
         return bool(request.user and request.user.is_authenticated)

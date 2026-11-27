@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 import os
 import socket
+import sys
 
 from datetime import timedelta
 from pathlib import Path
@@ -168,6 +169,9 @@ CORS_ALLOW_ALL_ORIGINS = True
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        # Check the child-device credential first. It returns ``None`` when the
+        # request has no ``Device`` header, so parent JWTs still fall through.
+        "devices.authentication.DeviceCredentialAuthentication",
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -182,8 +186,16 @@ REST_FRAMEWORK = {
 # request is then treated as a shared demo user. Never enable in production.
 DISABLE_AUTH = os.environ.get("DISABLE_AUTH", "0") == "1"
 
+# The local dev bypass must not hide missing permissions from the test suite.
+if "test" in sys.argv:
+    DISABLE_AUTH = False
+
 if DISABLE_AUTH:
+    # Paired devices must keep authenticating with their own credential even
+    # while parent auth is bypassed; otherwise events uploaded by a child would
+    # be attributed to the shared demo user instead of the device.
     REST_FRAMEWORK["DEFAULT_AUTHENTICATION_CLASSES"] = [
+        "devices.authentication.DeviceCredentialAuthentication",
         "accounts.dev_auth.DevUserAuthentication",
     ]
     REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] = [

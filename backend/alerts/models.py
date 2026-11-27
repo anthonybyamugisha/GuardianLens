@@ -11,7 +11,11 @@ class AlertQuerySet(models.QuerySet):
         return self.filter(status=Alert.Status.PENDING)
 
     def for_family(self, family):
-        return self.filter(event__device__family=family)
+        if family is None:
+            return self.none()
+        return self.filter(
+            models.Q(event__family=family) | models.Q(event__device__family=family)
+        )
 
 
 class Alert(models.Model):
@@ -21,6 +25,7 @@ class Alert(models.Model):
         PENDING = "pending", "Pending"
         SENT = "sent", "Sent"
         FAILED = "failed", "Failed"
+        RESOLVED = "resolved", "Resolved"
 
     event = models.OneToOneField(
         ModerationEvent,

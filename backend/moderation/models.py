@@ -14,7 +14,11 @@ class ModerationEventQuerySet(models.QuerySet):
         return self.filter(device=device)
 
     def for_family(self, family):
-        return self.filter(device__family=family)
+        if family is None:
+            return self.none()
+        return self.filter(
+            models.Q(family=family) | models.Q(device__family=family)
+        )
 
     def high_risk(self):
         return self.filter(risk_level=ModerationEvent.RiskLevel.HIGH)
@@ -41,10 +45,19 @@ class ModerationEvent(models.Model):
         MANUAL = "manual", "Manual"
 
     event_id = models.UUIDField(default=uuid.uuid4, unique=True)
+    family = models.ForeignKey(
+        "accounts.Family",
+        on_delete=models.CASCADE,
+        related_name="events",
+        null=True,
+        blank=True,
+    )
     device = models.ForeignKey(
         Device,
         on_delete=models.CASCADE,
         related_name="events",
+        null=True,
+        blank=True,
     )
     occurred_at = models.DateTimeField(default=timezone.now)
     category = models.CharField(max_length=20, choices=Category.choices)
