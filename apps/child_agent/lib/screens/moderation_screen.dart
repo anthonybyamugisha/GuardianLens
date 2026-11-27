@@ -1,32 +1,59 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import '../config/moderation_config.dart';
+import '../models/monitoring_rule.dart';
+import '../services/api_client.dart';
+import '../services/device_session.dart';
 import '../services/moderator.dart';
 import '../services/monitor_controller.dart';
 import '../widgets/unsafe_warning.dart';
 
 /// Status + control screen for the on-device moderator.
 ///
-/// Loads the bundled model, then samples the screen on a timer, classifies each
-/// new frame locally, and warns the child when unsafe content is detected.
+/// Loads the bundled model, syncs the parent's monitoring rule, then samples
+/// the screen on a timer, classifies each new frame locally, warns the child
+/// and reports flagged frames to the GuardianLens backend.
 class ModerationScreen extends StatefulWidget {
-  const ModerationScreen({super.key});
+  const ModerationScreen({
+    super.key,
+    required this.api,
+    required this.session,
+    required this.onUnpaired,
+  });
+
+  final ChildApiClient api;
+  final DeviceSession session;
+
+  /// Called after a revoked credential has been cleared from this device.
+  final VoidCallback onUnpaired;
 
   @override
   State<ModerationScreen> createState() => _ModerationScreenState();
 }
 
 class _ModerationScreenState extends State<ModerationScreen> {
+  static const _uuid = Uuid();
+
   ModeratorClassifier? _classifier;
   MonitorController? _controller;
+  Timer? _ruleTimer;
+
+  MonitoringRule? _rule;
+  bool _syncingRule = false;
+  String? _ruleError;
 
   String? _error;
   bool _monitoring = false;
   ModerationResult? _lastResult;
   Uint8List? _lastFrame;
   int _warnings = 0;
+  int _reported = 0;
+  String? _reportNote;
+  bool _reportFailed = false;
 
   @override
   void initState() {
@@ -36,6 +63,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 
   @override
   void dispose() {
+    _ruleTimer?.cancel();
     _controller?.stop();
     _classifier?.dispose();
     super.dispose();
@@ -48,15 +76,82 @@ class _ModerationScreenState extends State<ModerationScreen> {
         ..onResult = _handleResult
         ..onWarning = _handleWarning
         ..onError = _handleError;
-      if (!mounted) return;
+      if (!mounted) {
+        classifier.dispose();
+        return;
+      }
       setState(() {
         _classifier = classifier;
         _controller = controller;
       });
+      await _syncRule(controller);
+      if (!mounted) return;
+      // Parent changes should reach the child without a restart.
+      _ruleTimer ??= Timer.periodic(
+        const Duration(seconds: 60),
+        (_) => _syncRule(),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = '$error');
     }
+  }
+
+  /// Fetches the parent's rule, applies it, then acknowledges the version.
+  Future<void> _syncRule([MonitorController? controller]) async {
+    final target = controller ?? _controller;
+    if (target == null || _syncingRule) return;
+
+    setState(() {
+      _syncingRule = true;
+      _ruleError = null;
+    });
+
+    try {
+      final rule = await widget.api.fetchRule();
+      if (!mounted) return;
+      target
+        ..threshold = rule.threshold
+        ..sampleInterval = rule.sampleInterval;
+      setState(() {
+        _rule = rule;
+        _syncingRule = false;
+      });
+
+      if (rule.needsAcknowledgement) {
+        try {
+          final acknowledged = await widget.api.acknowledgeRule(rule.version);
+          if (!mounted) return;
+          setState(() => _rule = acknowledged);
+        } on ApiException catch (error) {
+          if (!mounted) return;
+          setState(() {
+            _ruleError = 'Settings applied, but not confirmed: ${error.message}';
+          });
+        }
+      }
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _syncingRule = false;
+        _ruleError = error.message;
+      });
+      if (error.isUnauthorized) await _handleUnpaired();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _syncingRule = false;
+        _ruleError = 'Could not load the monitoring settings.';
+      });
+    }
+  }
+
+  Future<void> _handleUnpaired() async {
+    await widget.session.clear();
+    widget.api.credential = null;
+    await _controller?.stop();
+    if (!mounted) return;
+    widget.onUnpaired();
   }
 
   void _handleResult(ModerationResult result, Uint8List frame) {
@@ -70,7 +165,54 @@ class _ModerationScreenState extends State<ModerationScreen> {
   void _handleWarning(ModerationResult result) {
     if (!mounted) return;
     setState(() => _warnings++);
+    unawaited(_report(result));
     showUnsafeWarning(context, score: result.unsafeProbability);
+  }
+
+  /// Sends one flagged frame to the backend so the parent gets an alert.
+  Future<void> _report(ModerationResult result) async {
+    try {
+      await widget.api.submitEvent(
+        eventId: _uuid.v4(),
+        category: 'sexual',
+        riskLevel: _riskLevel(result.unsafeProbability),
+        decisionReason: 'visual',
+        probability: result.unsafeProbability,
+        threshold: _controller?.threshold ?? ModerationConfig.unsafeThreshold,
+        warningShown: true,
+        details: {
+          'model': 'moderator_int8',
+          'label': result.label,
+          'inference_ms': result.elapsed.inMilliseconds,
+          'device': widget.session.deviceName,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _reported++;
+        _reportFailed = false;
+        _reportNote = 'Last report sent to your parent.';
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _reportFailed = true;
+        _reportNote = error.message;
+      });
+      if (error.isUnauthorized) await _handleUnpaired();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _reportFailed = true;
+        _reportNote = 'Could not reach your parent right now.';
+      });
+    }
+  }
+
+  static String _riskLevel(double probability) {
+    if (probability >= 0.85) return 'high';
+    if (probability >= 0.60) return 'medium';
+    return 'low';
   }
 
   void _handleError(Object error) {
@@ -100,6 +242,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
   @override
   Widget build(BuildContext context) {
     final ready = _classifier != null;
+    final rule = _rule;
+
     return Scaffold(
       appBar: AppBar(title: const Text('GuardianLens')),
       body: ListView(
@@ -112,7 +256,20 @@ class _ModerationScreenState extends State<ModerationScreen> {
             labels: _classifier?.labels ?? const [],
           ),
           const SizedBox(height: 16),
-          const _ConfigCard(),
+          _ConnectionCard(
+            session: widget.session,
+            rule: rule,
+            syncing: _syncingRule,
+            error: _ruleError,
+            onRefresh: _syncingRule ? null : () => _syncRule(),
+          ),
+          const SizedBox(height: 16),
+          _ConfigCard(
+            threshold: _controller?.threshold ?? ModerationConfig.unsafeThreshold,
+            interval:
+                _controller?.sampleInterval ?? ModerationConfig.sampleInterval,
+            sensitivity: rule?.sensitivityLabel,
+          ),
           const SizedBox(height: 20),
           FilledButton.icon(
             onPressed: ready ? _toggleMonitoring : null,
@@ -142,7 +299,131 @@ class _ModerationScreenState extends State<ModerationScreen> {
             Text('Warnings shown: $_warnings',
                 style: const TextStyle(color: Colors.red)),
           ],
+          if (_reported > 0) ...[
+            const SizedBox(height: 4),
+            Text('Reports sent: $_reported',
+                style: const TextStyle(color: Color(0xFF15803D))),
+          ],
+          if (_reportNote != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _reportNote!,
+              style: TextStyle(
+                fontSize: 12,
+                color: _reportFailed
+                    ? const Color(0xFFB45309)
+                    : const Color(0xFF15803D),
+              ),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _ConnectionCard extends StatelessWidget {
+  const _ConnectionCard({
+    required this.session,
+    required this.rule,
+    required this.syncing,
+    required this.error,
+    required this.onRefresh,
+  });
+
+  final DeviceSession session;
+  final MonitoringRule? rule;
+  final bool syncing;
+  final String? error;
+  final VoidCallback? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final rule = this.rule;
+    final synced = rule != null && !rule.needsAcknowledgement;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.phonelink_lock_outlined, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    session.deviceName,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRefresh,
+                  child: syncing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Sync'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              rule == null
+                  ? 'Fetching your parent’s settings…'
+                  : 'Sensitivity: ${rule.sensitivityLabel} · '
+                      'Sampling every ${rule.sampleInterval.inSeconds}s',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  synced
+                      ? Icons.check_circle_outline
+                      : Icons.sync_problem_outlined,
+                  size: 14,
+                  color: synced
+                      ? const Color(0xFF15803D)
+                      : const Color(0xFFB45309),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  rule == null
+                      ? 'Not synced yet'
+                      : 'Rule v${rule.version} ${synced ? 'applied' : 'pending'}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: synced
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFFB45309),
+                  ),
+                ),
+                if (rule != null && rule.monitoredPackages.isNotEmpty) ...[
+                  const Spacer(),
+                  Text(
+                    '${rule.monitoredPackages.length} apps',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ],
+              ],
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                error!,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFFB45309),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -176,8 +457,7 @@ class _StatusCard extends StatelessWidget {
       icon = Icons.shield;
       color = const Color(0xFF15803D);
       title = 'Protection active';
-      subtitle = 'Sampling the screen every '
-          '${ModerationConfig.sampleInterval.inSeconds}s';
+      subtitle = 'Sampling the screen regularly';
     } else if (ready) {
       icon = Icons.verified_user_outlined;
       color = const Color(0xFF2563EB);
@@ -200,7 +480,15 @@ class _StatusCard extends StatelessWidget {
 }
 
 class _ConfigCard extends StatelessWidget {
-  const _ConfigCard();
+  const _ConfigCard({
+    required this.threshold,
+    required this.interval,
+    this.sensitivity,
+  });
+
+  final double threshold;
+  final Duration interval;
+  final String? sensitivity;
 
   @override
   Widget build(BuildContext context) {
@@ -215,9 +503,9 @@ class _ConfigCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text('Input size: '
                 '${ModerationConfig.imageSize}×${ModerationConfig.imageSize}'),
-            Text('Threshold: ${ModerationConfig.unsafeThreshold}'),
-            Text('Sample interval: '
-                '${ModerationConfig.sampleInterval.inSeconds}s'),
+            Text('Sensitivity: ${sensitivity ?? "Balanced"}'),
+            Text('Threshold: ${threshold.toStringAsFixed(2)}'),
+            Text('Sample interval: ${interval.inSeconds}s'),
           ],
         ),
       ),
