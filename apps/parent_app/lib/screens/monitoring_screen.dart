@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/fields.dart';
 import '../widgets/toggle.dart';
 
 class MonitoringScreen extends StatefulWidget {
@@ -11,12 +12,22 @@ class MonitoringScreen extends StatefulWidget {
     required this.onAppsChange,
     required this.onSelectApp,
     required this.onBack,
+    this.loading = false,
+    this.error,
+    this.onRefresh,
+    this.ruleVersion,
+    this.ruleSynced = false,
   });
 
   final List<MonitoredApp> apps;
   final ValueChanged<List<MonitoredApp>> onAppsChange;
   final ValueChanged<String> onSelectApp;
   final VoidCallback onBack;
+  final bool loading;
+  final String? error;
+  final Future<void> Function()? onRefresh;
+  final int? ruleVersion;
+  final bool ruleSynced;
 
   @override
   State<MonitoringScreen> createState() => _MonitoringScreenState();
@@ -152,11 +163,43 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
               ],
             ),
           ),
+          if (widget.ruleVersion != null) ...[
+            SizedBox(height: 8),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Icon(
+                    widget.ruleSynced ? Icons.check_circle_outline : Icons.sync,
+                    size: 13,
+                    color: widget.ruleSynced ? AppColors.successGreen : AppColors.warningOrange,
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    widget.ruleSynced
+                        ? 'Rule v${widget.ruleVersion} applied on device'
+                        : 'Rule v${widget.ruleVersion} waiting for the device',
+                    style: TextStyle(fontSize: 11, color: context.colors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (widget.error != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: ErrorBanner(message: widget.error!),
+            ),
           SizedBox(height: 12),
           Expanded(
-            child: ListView.separated(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              itemCount: filtered.length,
+            child: widget.loading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: widget.onRefresh ?? () async {},
+                    child: ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.symmetric(horizontal: 20),
+                      itemCount: filtered.length,
               separatorBuilder: (_, _) => SizedBox(height: 10),
               itemBuilder: (context, index) {
                 final app = filtered[index];
@@ -212,7 +255,8 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                   ),
                 );
               },
-            ),
+                  ),
+                ),
           ),
           if (_showAdd)
             Padding(

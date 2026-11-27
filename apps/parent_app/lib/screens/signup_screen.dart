@@ -1,28 +1,25 @@
-﻿import 'dart:convert';
-
-import 'package:flutter/gestures.dart';
+﻿import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
-import '../config/api_config.dart';
+import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/fields.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({
     super.key,
+    required this.api,
     required this.onSubmit,
     required this.onLogin,
     required this.onTerms,
     required this.onPrivacy,
-    this.client,
   });
 
+  final ApiClient api;
   final VoidCallback onSubmit;
   final VoidCallback onLogin;
   final VoidCallback onTerms;
   final VoidCallback onPrivacy;
-  final http.Client? client;
 
   @override
   State<SignupScreen> createState() => _SignupScreenState();
@@ -32,7 +29,6 @@ class _SignupScreenState extends State<SignupScreen> {
   bool _agreed = false;
   bool _loading = false;
   String? _error;
-  late final http.Client _client = widget.client ?? http.Client();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -80,23 +76,27 @@ class _SignupScreenState extends State<SignupScreen> {
       _error = null;
     });
     try {
-      final response = await _client.post(
-        Uri.parse('${ApiConfig.baseUrl}/api/auth/register/'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'name': name,
-          'email': email,
-          'password': password,
-          'password2': confirm,
-        }),
+      await widget.api.register(
+        name: name,
+        email: email,
+        password: password,
+        password2: confirm,
       );
+      // Sign the new parent in straight away so the app can load their family.
+      try {
+        await widget.api.login(email: email, password: password);
+      } on ApiException {
+        // The account exists; they can sign in manually if this call fails.
+      }
       if (!mounted) return;
       setState(() => _loading = false);
-      if (response.statusCode == 201) {
-        widget.onSubmit();
-        return;
-      }
-      setState(() => _error = _errorMessage(response));
+      widget.onSubmit();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -104,26 +104,6 @@ class _SignupScreenState extends State<SignupScreen> {
         _error = 'Could not reach the server. Check your connection.';
       });
     }
-  }
-
-  String _errorMessage(http.Response response) {
-    try {
-      final body = jsonDecode(response.body);
-      if (body is Map<String, dynamic>) {
-        final detail = body['detail'];
-        if (detail is String && detail.isNotEmpty) return detail;
-        final nonFieldErrors = body['non_field_errors'];
-        if (nonFieldErrors is List && nonFieldErrors.isNotEmpty) {
-          return nonFieldErrors.first.toString();
-        }
-        for (final value in body.values) {
-          if (value is List && value.isNotEmpty) return value.first.toString();
-          if (value is String && value.isNotEmpty) return value;
-        }
-      }
-    } catch (_) {}
-    if (response.statusCode == 401) return 'Incorrect email or password.';
-    return 'Something went wrong (${response.statusCode}). Please try again.';
   }
 
   TapGestureRecognizer _termsRecognizer() =>
@@ -166,7 +146,7 @@ class _SignupScreenState extends State<SignupScreen> {
           GLField(
             label: 'Full Name',
             icon: Icons.person_outline,
-            placeholder: 'menhya joshua',
+            placeholder: 'Joshua Byamugisha',
             controller: _nameController,
           ),
           SizedBox(height: 12),
@@ -174,7 +154,7 @@ class _SignupScreenState extends State<SignupScreen> {
             label: 'Email Address',
             icon: Icons.mail_outline,
             type: TextInputType.emailAddress,
-            placeholder: 'menhyajoshua@gmail.com',
+            placeholder: 'you@example.com',
             controller: _emailController,
           ),
           SizedBox(height: 12),

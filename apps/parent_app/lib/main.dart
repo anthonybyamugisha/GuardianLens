@@ -20,6 +20,7 @@ import 'screens/settings_screen.dart';
 import 'screens/settings_sub_screens.dart';
 import 'screens/signup_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'services/api_client.dart';
 import 'theme.dart';
 
 void main() {
@@ -82,18 +83,352 @@ enum _Screen {
 }
 
 class _AppRootState extends State<AppRoot> {
+  late final ApiClient _api = ApiClient(client: widget.httpClient);
+
   _Screen _screen = _Screen.welcome;
   _Screen _referrer = _Screen.settings;
 
-  bool _paired = false;
+  List<DeviceItem> _devices = const [];
+  List<AlertItem> _alerts = const [];
+  List<HistoryEntry> _history = const [];
+  MonitoringRuleModel? _rule;
   List<MonitoredApp> _apps = initialApps();
+
+  /// The signed-in parent, from `GET /api/auth/me/`.
+  Map<String, dynamic>? _profile;
+
+  bool _loadingDevices = false;
+  bool _loadingAlerts = false;
+  bool _loadingHistory = false;
+  bool _loadingRule = false;
+
+  String? _devicesError;
+  String? _alertsError;
+  String? _historyError;
+  String? _ruleError;
+
   String _selectedAppName = 'YouTube';
-  String _selectedAlertId = 'youtube';
+  String _selectedAlertId = '';
 
-  List<AlertItem> get _alerts => initialAlerts();
-  List<HistoryEntry> get _history => initialHistory();
+  bool get _paired => _devices.isNotEmpty;
 
-  void _go(_Screen screen) => setState(() => _screen = screen);
+  DeviceItem? get _primaryDevice =>
+      _devices.isEmpty ? null : _devices.first;
+
+  String get _userEmail => (_profile?['email'] as String?)?.trim() ?? '';
+
+  String get _userName {
+    final name = (_profile?['name'] as String?)?.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    final local = _userEmail.split('@').first;
+    if (local.isNotEmpty) return local;
+    return 'Your profile';
+  }
+
+  String get _deviceLabel {
+    if (_devices.isEmpty) return 'No devices connected';
+    if (_devices.length > 1) return '${_devices.length} devices linked';
+    final device = _devices.first;
+    return '${device.name} · ${device.isOnline ? 'Connected' : 'Offline'}';
+  }
+
+  /// Alerts raised since midnight that have not been resolved.
+  int get _alertsToday {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return _alerts.where((alert) {
+      if (alert.isResolved) return false;
+      final when = alert.occurredAt;
+      if (when == null) return false;
+      return DateTime(when.year, when.month, when.day) == today;
+    }).length;
+  }
+
+  void _go(_Screen screen) {
+    setState(() => _screen = screen);
+    _loadFor(screen);
+  }
+
+  void _loadFor(_Screen screen) {
+    switch (screen) {
+      case _Screen.devices:
+        _loadDevices();
+      case _Screen.dashboard:
+        _refreshAll();
+      case _Screen.alerts:
+        _loadAlerts();
+      case _Screen.history:
+        _loadHistory();
+      case _Screen.monitoring:
+        final device = _primaryDevice;
+        if (device != null) _loadRule(device);
+      case _Screen.settings:
+        _loadProfile();
+      case _Screen.settingsDevices:
+        _loadDevices();
+      default:
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Data loading
+  // ---------------------------------------------------------------------------
+
+  Future<void> _refreshAll() async {
+    await _loadDevices();
+    if (!mounted) return;
+    await Future.wait([_loadProfile(), _loadAlerts(), _loadHistory()]);
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final data = await _api.me();
+      if (!mounted) return;
+      setState(() => _profile = data);
+    } catch (_) {
+      // Profile details are cosmetic; keep whatever was loaded last time.
+    }
+  }
+
+  Future<void> _loadDevices() async {
+    if (!mounted) return;
+    setState(() {
+      _loadingDevices = true;
+      _devicesError = null;
+    });
+    try {
+      final raw = await _api.fetchDevices();
+      final devices = raw
+          .map(DeviceItem.fromJson)
+          .where((device) => !device.isRevoked)
+          .toList(growable: false);
+      if (!mounted) return;
+      setState(() {
+        _devices = devices;
+        _loadingDevices = false;
+      });
+      final device = devices.isEmpty ? null : devices.first;
+      if (device != null) {
+        await _loadRule(device);
+      }
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingDevices = false;
+        _devicesError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingDevices = false;
+        _devicesError = 'Could not load your devices.';
+      });
+    }
+  }
+
+  Future<void> _loadAlerts() async {
+    if (!mounted) return;
+    setState(() {
+      _loadingAlerts = true;
+      _alertsError = null;
+    });
+    try {
+      final raw = await _api.fetchAlerts();
+      if (!mounted) return;
+      setState(() {
+        _alerts = raw.map(alertItemFromApi).toList(growable: false);
+        _loadingAlerts = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingAlerts = false;
+        _alertsError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingAlerts = false;
+        _alertsError = 'Could not load alerts.';
+      });
+    }
+  }
+
+  Future<void> _loadHistory() async {
+    if (!mounted) return;
+    setState(() {
+      _loadingHistory = true;
+      _historyError = null;
+    });
+    try {
+      final raw = await _api.fetchEvents();
+      if (!mounted) return;
+      setState(() {
+        _history = raw.map(historyEntryFromApi).toList(growable: false);
+        _loadingHistory = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingHistory = false;
+        _historyError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingHistory = false;
+        _historyError = 'Could not load activity history.';
+      });
+    }
+  }
+
+  Future<void> _loadRule(DeviceItem device) async {
+    if (!mounted) return;
+    setState(() {
+      _loadingRule = true;
+      _ruleError = null;
+    });
+    try {
+      final data = await _api.fetchRule(device.id);
+      if (!mounted) return;
+      final rule = MonitoringRuleModel.fromJson(data);
+      setState(() {
+        _rule = rule;
+        _apps = appsFromRule(rule);
+        _loadingRule = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingRule = false;
+        _ruleError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingRule = false;
+        _ruleError = 'Could not load the monitoring rule.';
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mutations
+  // ---------------------------------------------------------------------------
+
+  Future<void> _updateApps(List<MonitoredApp> updated) async {
+    final previousApps = _apps;
+    final previousRule = _rule;
+    setState(() => _apps = updated);
+
+    final device = _primaryDevice;
+    if (device == null) return;
+
+    // Sensitivity is device-wide, so send whichever value the parent just
+    // changed rather than assuming the first row holds it.
+    final sensitivity = _changedSensitivity(previousApps, updated) ??
+        _rule?.sensitivity ??
+        Sensitivity.balanced;
+
+    try {
+      final data = await _api.updateRule(
+        device.id,
+        sensitivity: sensitivityToApi(sensitivity),
+        monitoredPackages: packagesFromApps(updated),
+      );
+      if (!mounted) return;
+      final rule = MonitoringRuleModel.fromJson(data);
+      setState(() {
+        _rule = rule;
+        _apps = appsFromRule(rule);
+        _ruleError = null;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _apps = previousApps;
+        _rule = previousRule;
+        _ruleError = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _apps = previousApps;
+        _rule = previousRule;
+        _ruleError = 'Could not save monitoring changes.';
+      });
+    }
+  }
+
+  /// Returns the sensitivity the parent just changed, if any.
+  Sensitivity? _changedSensitivity(
+    List<MonitoredApp> before,
+    List<MonitoredApp> after,
+  ) {
+    for (final app in after) {
+      final previous = before
+          .where((item) => item.name == app.name)
+          .map((item) => item.sensitivity);
+      if (previous.isEmpty) return app.sensitivity;
+      if (previous.first != app.sensitivity) return app.sensitivity;
+    }
+    return null;
+  }
+
+  /// Marks one alert handled so it stops counting as "needs attention".
+  Future<void> _resolveAlert(String id) async {
+    final alertId = int.tryParse(id);
+    if (alertId == null) return;
+    await _api.resolveAlert(alertId);
+    if (!mounted) return;
+    await _loadAlerts();
+  }
+
+  Future<void> _revokeDevice(DeviceItem device) async {    try {
+      await _api.revokeDevice(device.id);
+      await _loadDevices();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _devicesError = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _devicesError = 'Could not unlink that device.');
+    }
+  }
+
+  Future<void> _finishPairing() async {
+    await _loadDevices();
+    if (!mounted) return;
+    _go(_Screen.devices);
+  }
+
+  void _signOut() {
+    _api.clearSession();
+    setState(() {
+      _devices = const [];
+      _alerts = const [];
+      _history = const [];
+      _rule = null;
+      _apps = initialApps();
+      _profile = null;
+      _devicesError = null;
+      _alertsError = null;
+      _historyError = null;
+      _ruleError = null;
+    });
+    _go(_Screen.welcome);
+  }
+
+  void _openAlert(String id) {
+    if (id.isEmpty) return;
+    _selectedAlertId = id;
+    _go(_Screen.alertDetail);
+  }
+
+  // ---------------------------------------------------------------------------
+  // UI
+  // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -161,10 +496,10 @@ class _AppRootState extends State<AppRoot> {
         return _SimpleBackShell(
           onBack: () => _go(_Screen.welcome),
           child: LoginScreen(
+            api: _api,
             onSubmit: () => _go(_Screen.devices),
             onSignUp: () => _go(_Screen.signup),
             onForgotPassword: () => _go(_Screen.forgotPassword),
-            client: widget.httpClient,
           ),
         );
 
@@ -172,31 +507,41 @@ class _AppRootState extends State<AppRoot> {
         return _SimpleBackShell(
           onBack: () => _go(_Screen.welcome),
           child: SignupScreen(
+            api: _api,
             onSubmit: () => _go(_Screen.devices),
             onLogin: () => _go(_Screen.login),
-            onTerms: () { _referrer = _Screen.signup; _go(_Screen.legalTermsOfService); },
-            onPrivacy: () { _referrer = _Screen.signup; _go(_Screen.legalPrivacyPolicy); },
-            client: widget.httpClient,
+            onTerms: () {
+              _referrer = _Screen.signup;
+              _go(_Screen.legalTermsOfService);
+            },
+            onPrivacy: () {
+              _referrer = _Screen.signup;
+              _go(_Screen.legalPrivacyPolicy);
+            },
           ),
         );
 
       case _Screen.devices:
         return DevicesScreen(
-          paired: _paired,
+          devices: _devices,
+          loading: _loadingDevices,
+          error: _devicesError,
           onAddDevice: () => _go(_Screen.pairing),
           onDashboard: () => _go(_Screen.dashboard),
-          onBack: () {
-            setState(() {
-              _paired = false;
-              _apps = initialApps();
-            });
-            _go(_Screen.welcome);
-          },
+          onRevoke: _revokeDevice,
+          onRefresh: _loadDevices,
+          onBack: _signOut,
         );
 
       case _Screen.dashboard:
         return DashboardScreen(
           paired: _paired,
+          deviceCount: _devices.length,
+          onlineDevices: _devices.where((device) => device.isOnline).length,
+          alertCount: _alertsToday,
+          deviceName: _primaryDevice?.name,
+          deviceLastSeen: _primaryDevice?.lastSeenLabel,
+          recentActivity: _history.take(3).toList(growable: false),
           onAddDevice: () => _go(_Screen.pairing),
           onDevices: () => _go(_Screen.devices),
           onMonitoring: () => _go(_Screen.monitoring),
@@ -208,25 +553,45 @@ class _AppRootState extends State<AppRoot> {
       case _Screen.alerts:
         return AlertsScreen(
           alerts: _alerts,
-          onSelectAlert: (id) {
-            _selectedAlertId = id;
-            _go(_Screen.alertDetail);
-          },
+          loading: _loadingAlerts,
+          error: _alertsError,
+          onRefresh: _loadAlerts,
+          onSelectAlert: _openAlert,
           onBack: () => _go(_Screen.dashboard),
         );
 
       case _Screen.alertDetail:
+        final match = _alerts.where((alert) => alert.id == _selectedAlertId);
+        if (match.isEmpty) {
+          return AlertsScreen(
+            alerts: _alerts,
+            loading: _loadingAlerts,
+            error: _alertsError,
+            onRefresh: _loadAlerts,
+            onSelectAlert: _openAlert,
+            onBack: () => _go(_Screen.dashboard),
+          );
+        }
+        final alert = match.first;
         return AlertDetailScreen(
-          alert: _alerts.firstWhere((a) => a.id == _selectedAlertId, orElse: () => _alerts.first),
+          alert: alert,
+          onResolve: () => _resolveAlert(alert.id),
           onBack: () => _go(_Screen.alerts),
         );
 
       case _Screen.history:
         return HistoryScreen(
           history: _history,
+          loading: _loadingHistory,
+          error: _historyError,
+          onRefresh: _loadHistory,
           onSelectAlert: (id) {
-            _selectedAlertId = id;
-            _go(_Screen.alertDetail);
+            final hasAlert = _alerts.any((alert) => alert.id == id);
+            if (hasAlert) {
+              _openAlert(id);
+            } else {
+              _go(_Screen.alerts);
+            }
           },
           onBack: () => _go(_Screen.dashboard),
         );
@@ -234,7 +599,15 @@ class _AppRootState extends State<AppRoot> {
       case _Screen.monitoring:
         return MonitoringScreen(
           apps: _apps,
-          onAppsChange: (updated) => setState(() => _apps = updated),
+          loading: _loadingRule,
+          error: _ruleError,
+          ruleVersion: _rule?.version,
+          ruleSynced: _rule != null && !_rule!.needsAcknowledgement,
+          onRefresh: () async {
+            final device = _primaryDevice;
+            if (device != null) await _loadRule(device);
+          },
+          onAppsChange: _updateApps,
           onSelectApp: (name) {
             _selectedAppName = name;
             _go(_Screen.appDetail);
@@ -243,18 +616,24 @@ class _AppRootState extends State<AppRoot> {
         );
 
       case _Screen.appDetail:
-        final app = _apps.firstWhere((a) => a.name == _selectedAppName, orElse: () => _apps.first);
+        final app = _apps.firstWhere(
+          (item) => item.name == _selectedAppName,
+          orElse: () => _apps.isEmpty ? initialApps().first : _apps.first,
+        );
         return AppDetailScreen(
           app: app,
-          onChange: (updated) => setState(() {
-            _apps = _apps.map((a) => a.name == updated.name ? updated : a).toList();
-          }),
+          onChange: (updated) => _updateApps(
+            _apps.map((item) => item.name == updated.name ? updated : item).toList(),
+          ),
           onBack: () => _go(_Screen.monitoring),
         );
 
       case _Screen.settings:
         return SettingsScreen(
           paired: _paired,
+          userName: _userName,
+          userEmail: _userEmail,
+          deviceLabel: _deviceLabel,
           onDevices: () => _go(_Screen.settingsDevices),
           onNotifications: () => _go(_Screen.settingsNotifications),
           onPrivacy: () => _go(_Screen.settingsPrivacy),
@@ -262,19 +641,17 @@ class _AppRootState extends State<AppRoot> {
           onTerms: () => _go(_Screen.legalTermsOfService),
           onPrivacyPolicy: () => _go(_Screen.legalPrivacyPolicy),
           onSecurity: () => _go(_Screen.security),
-          onSignOut: () {
-            setState(() {
-              _paired = false;
-              _apps = initialApps();
-            });
-            _go(_Screen.welcome);
-          },
+          onSignOut: _signOut,
           onBack: () => _go(_Screen.dashboard),
         );
 
       case _Screen.settingsDevices:
         return SettingsDevicesScreen(
-          paired: _paired,
+          devices: _devices,
+          loading: _loadingDevices,
+          error: _devicesError,
+          onRefresh: _loadDevices,
+          onManage: () => _go(_Screen.devices),
           onAddDevice: () => _go(_Screen.pairing),
           onBack: () => _go(_Screen.settings),
         );
@@ -291,17 +668,14 @@ class _AppRootState extends State<AppRoot> {
 
       case _Screen.pairing:
         return PairingScreen(
-          onSuccess: () => _go(_Screen.pairingSuccess),
+          api: _api,
+          onSuccess: _finishPairing,
           onExpired: () => _go(_Screen.pairingFailed),
-          onGenerate: (_) {},
         );
 
       case _Screen.pairingSuccess:
         return PairingSuccessScreen(
-          onDashboard: () {
-            setState(() => _paired = true);
-            _go(_Screen.dashboard);
-          },
+          onDashboard: () => _go(_Screen.dashboard),
         );
 
       case _Screen.pairingFailed:
@@ -339,10 +713,18 @@ class _AppRootState extends State<AppRoot> {
         );
 
       case _Screen.profile:
-        return ProfileScreen(onBack: () => _go(_Screen.settings));
+        return ProfileScreen(
+          api: _api,
+          initialName: (_profile?['name'] as String?),
+          initialEmail: _userEmail,
+          onBack: () => _go(_Screen.settings),
+        );
 
       case _Screen.security:
-        return SecurityScreen(onBack: () => _go(_Screen.settings));
+        return SecurityScreen(
+          api: _api,
+          onBack: () => _go(_Screen.settings),
+        );
     }
   }
 }

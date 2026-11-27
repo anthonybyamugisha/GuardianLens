@@ -1,39 +1,43 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/fields.dart';
 
 class PairingScreen extends StatefulWidget {
   PairingScreen({
     super.key,
+    required this.api,
     required this.onSuccess,
     required this.onExpired,
-    required this.onGenerate,
+    this.onGenerate,
   });
 
+  final ApiClient api;
   final VoidCallback onSuccess;
   final VoidCallback onExpired;
-  final void Function(String) onGenerate;
+  final void Function(String)? onGenerate;
 
   @override
   State<PairingScreen> createState() => _PairingScreenState();
 }
 
 class _PairingScreenState extends State<PairingScreen> {
-  int _seconds = 506;
-  String _code = 'GL-8294';
+  String _code = '------';
+  int _seconds = 0;
+  bool _loading = true;
+  String? _error;
+  DateTime? _expiresAt;
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(Duration(seconds: 1), (timer) {
-      if (mounted && _seconds > 0) {
-        setState(() => _seconds--);
-      }
-    });
+    _requestCode();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
   @override
@@ -42,20 +46,66 @@ class _PairingScreenState extends State<PairingScreen> {
     super.dispose();
   }
 
-  void _generateNewCode() {
-    final newCode = _code == 'GL-8294' ? 'GL-4107' : 'GL-8294';
+  void _tick() {
+    final expiresAt = _expiresAt;
+    if (!mounted || expiresAt == null) return;
+    final remaining = expiresAt.difference(DateTime.now()).inSeconds;
+    final next = remaining <= 0 ? 0 : remaining;
+    if (next != _seconds) {
+      setState(() => _seconds = next);
+    }
+  }
+
+  Future<void> _requestCode() async {
     setState(() {
-      _code = newCode;
-      _seconds = 506;
+      _loading = true;
+      _error = null;
     });
-    widget.onGenerate(newCode);
+    try {
+      final data = await widget.api.issuePairingCode();
+      if (!mounted) return;
+      final code = (data['code'] as String?)?.trim() ?? '';
+      final rawExpiry = data['expires_at'] as String?;
+      final expiresAt = (rawExpiry == null ? null : DateTime.tryParse(rawExpiry))
+              ?.toLocal() ??
+          DateTime.now().add(const Duration(minutes: 10));
+      final remaining = expiresAt.difference(DateTime.now()).inSeconds;
+      setState(() {
+        _code = code.isEmpty ? '------' : code;
+        _expiresAt = expiresAt;
+        _seconds = remaining <= 0 ? 0 : remaining;
+        _loading = false;
+      });
+      if (code.isNotEmpty) widget.onGenerate?.call(code);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not create a pairing code. Try again.';
+      });
+    }
+  }
+
+  Future<void> _copyCode() async {
+    if (_loading || _code == '------') return;
+    await Clipboard.setData(ClipboardData(text: _code));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('Pairing code copied.')),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final minutes = (_seconds ~/ 60).toString().padLeft(2, '0');
     final remaining = (_seconds % 60).toString().padLeft(2, '0');
-    final expired = _seconds == 0;
+    final expired = !_loading && _seconds == 0;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -118,18 +168,25 @@ class _PairingScreenState extends State<PairingScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(
-                          _code,
-                          style: TextStyle(
-                            fontSize: 27,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 3,
-                            color: AppColors.primaryBlue,
+                        if (_loading)
+                          SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          Text(
+                            _code,
+                            style: TextStyle(
+                              fontSize: 27,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 3,
+                              color: AppColors.primaryBlue,
+                            ),
                           ),
-                        ),
                         SizedBox(width: 12),
                         InkWell(
-                          onTap: () {},
+                          onTap: _copyCode,
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
                             width: 32,
@@ -151,7 +208,11 @@ class _PairingScreenState extends State<PairingScreen> {
                       Icon(Icons.schedule, size: 14),
                       SizedBox(width: 4),
                       Text(
-                        expired ? 'Code expired' : 'Expires in $minutes:$remaining',
+                        _loading
+                            ? 'Creating a secure code...'
+                            : expired
+                                ? 'Code expired'
+                                : 'Expires in $minutes:$remaining',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -163,6 +224,10 @@ class _PairingScreenState extends State<PairingScreen> {
                 ],
               ),
             ),
+            if (_error != null) ...[
+              SizedBox(height: 16),
+              ErrorBanner(message: _error!),
+            ],
             SizedBox(height: 32),
             Text(
               'How to connect',
@@ -182,21 +247,15 @@ class _PairingScreenState extends State<PairingScreen> {
             ),
             SizedBox(height: 32),
             PrimaryButton(
-              label: 'Simulate device connected',
-              icon: Icons.share_outlined,
+              label: 'I\u2019ve connected the device',
+              icon: Icons.check_circle_outline,
               onPressed: widget.onSuccess,
-            ),
-            SizedBox(height: 8),
-            TextButton(
-              onPressed: widget.onExpired,
-              style: TextButton.styleFrom(foregroundColor: AppColors.dangerRedLight),
-              child: Text('Test expired code', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
             ),
             SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton(
-                onPressed: _generateNewCode,
+                onPressed: _loading ? null : _requestCode,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.primaryBlue,
                   padding: EdgeInsets.symmetric(vertical: 14),
@@ -208,7 +267,10 @@ class _PairingScreenState extends State<PairingScreen> {
                   children: [
                     Icon(Icons.refresh, size: 17),
                     SizedBox(width: 8),
-                    Text('Generate new code', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                    Text(
+                      expired ? 'Code expired — generate a new one' : 'Generate new code',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
                   ],
                 ),
               ),

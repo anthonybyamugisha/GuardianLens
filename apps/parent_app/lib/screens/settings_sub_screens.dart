@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models.dart';
 import '../theme.dart';
 import '../widgets/toggle.dart';
 
@@ -50,12 +51,20 @@ class SettingsSubScreen extends StatelessWidget {
 class SettingsDevicesScreen extends StatelessWidget {
   SettingsDevicesScreen({
     super.key,
-    required this.paired,
+    required this.devices,
+    required this.loading,
+    required this.error,
+    required this.onRefresh,
+    required this.onManage,
     required this.onAddDevice,
     required this.onBack,
   });
 
-  final bool paired;
+  final List<DeviceItem> devices;
+  final bool loading;
+  final String? error;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onManage;
   final VoidCallback onAddDevice;
   final VoidCallback onBack;
 
@@ -67,46 +76,120 @@ class SettingsDevicesScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: context.colors.blueSurface,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: context.colors.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
+          if (loading)
+            const Center(child: CircularProgressIndicator())
+          else if (devices.isEmpty)
+            Container(
+              padding: EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: context.colors.blueSurface,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.phonelink_erase, size: 20, color: context.colors.textSecondary),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'No devices linked yet. Add a child device to start monitoring.',
+                      style: TextStyle(fontSize: 13, height: 1.5, color: context.colors.textSecondary),
+                    ),
                   ),
-                  child: Icon(Icons.smartphone, color: AppColors.primaryBlueLight, size: 20),
+                ],
+              ),
+            )
+          else
+            for (final device in devices) ...[
+              Container(
+                padding: EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: context.colors.blueSurface,
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Alex\u2019s iPhone',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: context.colors.cardBackground,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      SizedBox(height: 4),
-                      Text(
-                        paired ? 'Connected \u00b7 Synced just now' : 'Not connected',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: paired ? AppColors.successGreen : context.colors.textSecondary,
-                        ),
+                      child: Icon(Icons.smartphone, color: AppColors.primaryBlueLight, size: 20),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            device.name,
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            '${device.platformLabel} · ${device.isOnline ? 'Connected' : (device.lastSeenLabel)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: device.isOnline ? AppColors.successGreen : context.colors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Icon(
+                      device.isOnline ? Icons.check_circle : Icons.cloud_off,
+                      size: 18,
+                      color: device.isOnline ? AppColors.successGreen : context.colors.textFaint,
+                    ),
+                  ],
                 ),
-                Icon(Icons.check_circle, size: 18, color: AppColors.successGreen),
-              ],
+              ),
+              SizedBox(height: 10),
+            ],
+          if (error != null) ...[
+            SizedBox(height: 4),
+            Container(
+              padding: EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: context.colors.paleRedSurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                error!,
+                style: TextStyle(fontSize: 12, color: AppColors.dangerRedLight),
+              ),
             ),
+          ],
+          SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onRefresh,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryBlue,
+                    padding: EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: Icon(Icons.refresh, size: 17),
+                  label: Text('Refresh', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onManage,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryBlue,
+                    padding: EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: Icon(Icons.tune, size: 17),
+                  label: Text('Manage', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
           ),
           SizedBox(height: 16),
           ElevatedButton.icon(

@@ -144,14 +144,15 @@ class _AppDetailScreenState extends State<AppDetailScreen> {
                       Icon(Icons.tune, size: 16, color: AppColors.primaryBlueLight),
                       SizedBox(width: 8),
                       Text(
-                        'Sensitivity override',
+                        'Device sensitivity',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
                       ),
                     ],
                   ),
                   SizedBox(height: 8),
                   Text(
-                    _sensitivity.description,
+                    'Applies to every monitored app on this device. '
+                    '${_sensitivity.description}',
                     style: TextStyle(fontSize: 12, height: 1.6, color: context.colors.textSecondary),
                   ),
                   SizedBox(height: 12),

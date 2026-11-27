@@ -18,7 +18,25 @@ extension SensitivityLabel on Sensitivity {
       };
 }
 
+Sensitivity sensitivityFromApi(String? value) => switch (value) {
+      'low' => Sensitivity.low,
+      'strict' => Sensitivity.strict,
+      _ => Sensitivity.balanced,
+    };
+
+String sensitivityToApi(Sensitivity value) => switch (value) {
+      Sensitivity.low => 'low',
+      Sensitivity.balanced => 'standard',
+      Sensitivity.strict => 'strict',
+    };
+
 enum Severity { high, medium, low }
+
+Severity severityFromRisk(String? riskLevel) => switch (riskLevel) {
+      'high' => Severity.high,
+      'medium' => Severity.medium,
+      _ => Severity.low,
+    };
 
 extension SeverityColors on Severity {
   Color get color => switch (this) {
@@ -44,6 +62,9 @@ class MonitoredApp {
   final Color accentColor;
   final IconData icon;
 
+  /// Backend package identifier (`com.google.android.youtube`, ...).
+  final String? packageId;
+
   const MonitoredApp({
     required this.name,
     required this.description,
@@ -51,6 +72,7 @@ class MonitoredApp {
     required this.sensitivity,
     required this.accentColor,
     required this.icon,
+    this.packageId,
   });
 
   MonitoredApp copyWith({
@@ -66,6 +88,7 @@ class MonitoredApp {
       sensitivity: sensitivity ?? this.sensitivity,
       accentColor: accentColor,
       icon: icon,
+      packageId: packageId,
     );
   }
 }
@@ -80,6 +103,12 @@ class AlertItem {
   final IconData icon;
   final Color accentColor;
 
+  /// When the underlying event happened, when the backend reported it.
+  final DateTime? occurredAt;
+
+  /// Backend alert status (`pending`, `sent`, `failed` or `resolved`).
+  final String status;
+
   const AlertItem({
     required this.id,
     required this.app,
@@ -89,7 +118,11 @@ class AlertItem {
     required this.severity,
     required this.icon,
     required this.accentColor,
+    this.occurredAt,
+    this.status = 'pending',
   });
+
+  bool get isResolved => status == 'resolved';
 }
 
 class HistoryEntry {
@@ -118,106 +151,375 @@ class HistoryEntry {
   });
 }
 
-List<MonitoredApp> initialApps() => const [
+/// A child device as returned by `GET /api/devices/`.
+class DeviceItem {
+  const DeviceItem({
+    required this.id,
+    required this.name,
+    required this.platform,
+    required this.monitoringEnabled,
+    required this.isRevoked,
+    this.pairedAt,
+    this.lastSeenAt,
+    this.ruleVersion,
+    this.ruleAcknowledgedVersion,
+  });
+
+  final int id;
+  final String name;
+  final String platform;
+  final bool monitoringEnabled;
+  final bool isRevoked;
+  final DateTime? pairedAt;
+  final DateTime? lastSeenAt;
+  final int? ruleVersion;
+  final int? ruleAcknowledgedVersion;
+
+  bool get isOnline {
+    final seen = lastSeenAt;
+    if (seen == null) return false;
+    return DateTime.now().difference(seen).inMinutes < 5;
+  }
+
+  bool get ruleSynced {
+    if (ruleVersion == null || ruleAcknowledgedVersion == null) return false;
+    return ruleAcknowledgedVersion == ruleVersion;
+  }
+
+  String get platformLabel => switch (platform) {
+        'android' => 'Android',
+        _ => platform.isEmpty ? 'Unknown' : platform,
+      };
+
+  String get lastSeenLabel {
+    final seen = lastSeenAt;
+    if (seen == null) return 'Never synced';
+    return 'Last synced ${formatRelativeShort(seen)}';
+  }
+
+  factory DeviceItem.fromJson(Map<String, dynamic> json) {
+    final rawName = (json['name'] as String?)?.trim() ?? '';
+    return DeviceItem(
+      id: _asInt(json['id']) ?? 0,
+      name: rawName.isEmpty ? 'Child device' : rawName,
+      platform: (json['platform'] as String?) ?? 'android',
+      monitoringEnabled: json['monitoring_enabled'] == true,
+      isRevoked: json['is_revoked'] == true,
+      pairedAt: _asDate(json['paired_at']),
+      lastSeenAt: _asDate(json['last_seen_at']),
+      ruleVersion: _asInt(json['rule_version']),
+      ruleAcknowledgedVersion: _asInt(json['rule_acknowledged_version']),
+    );
+  }
+}
+
+/// A device monitoring rule as returned by `GET /api/devices/<id>/rule/`.
+class MonitoringRuleModel {
+  const MonitoringRuleModel({
+    required this.sensitivity,
+    required this.sampleIntervalSeconds,
+    required this.monitoredPackages,
+    required this.version,
+    required this.acknowledgedVersion,
+    required this.needsAcknowledgement,
+  });
+
+  final Sensitivity sensitivity;
+  final int sampleIntervalSeconds;
+  final List<String> monitoredPackages;
+  final int version;
+  final int acknowledgedVersion;
+  final bool needsAcknowledgement;
+
+  static const MonitoringRuleModel defaults = MonitoringRuleModel(
+    sensitivity: Sensitivity.balanced,
+    sampleIntervalSeconds: 7,
+    monitoredPackages: <String>[],
+    version: 1,
+    acknowledgedVersion: 0,
+    needsAcknowledgement: true,
+  );
+
+  factory MonitoringRuleModel.fromJson(Map<String, dynamic> json) {
+    final packages = json['monitored_packages'];
+    return MonitoringRuleModel(
+      sensitivity: sensitivityFromApi(json['sensitivity'] as String?),
+      sampleIntervalSeconds: _asInt(json['sample_interval_seconds']) ?? 7,
+      monitoredPackages: packages is List
+          ? packages.whereType<String>().toList(growable: false)
+          : const <String>[],
+      version: _asInt(json['version']) ?? 1,
+      acknowledgedVersion: _asInt(json['acknowledged_version']) ?? 0,
+      needsAcknowledgement: json['needs_acknowledgement'] == true,
+    );
+  }
+}
+
+/// Package metadata used to translate backend identifiers into pretty rows.
+class MonitoredAppInfo {
+  const MonitoredAppInfo({
+    required this.packageId,
+    required this.name,
+    required this.description,
+    required this.icon,
+    required this.accentColor,
+    this.enabledByDefault = false,
+  });
+
+  final String packageId;
+  final String name;
+  final String description;
+  final IconData icon;
+  final Color accentColor;
+  final bool enabledByDefault;
+}
+
+const List<MonitoredAppInfo> monitoredAppCatalog = [
+  MonitoredAppInfo(
+    packageId: 'com.google.android.youtube',
+    name: 'YouTube',
+    description: 'Video and content platform',
+    icon: Icons.play_circle_fill,
+    accentColor: AppColors.dangerRed,
+    enabledByDefault: true,
+  ),
+  MonitoredAppInfo(
+    packageId: 'com.zhiliaoapp.musically',
+    name: 'TikTok',
+    description: 'Short-form video platform',
+    icon: Icons.music_note,
+    accentColor: AppColors.purpleAccent,
+    enabledByDefault: true,
+  ),
+  MonitoredAppInfo(
+    packageId: 'com.instagram.android',
+    name: 'Instagram',
+    description: 'Photos, reels, and messages',
+    icon: Icons.photo_camera,
+    accentColor: AppColors.warningOrange,
+  ),
+  MonitoredAppInfo(
+    packageId: 'com.android.chrome',
+    name: 'Browser',
+    description: 'Web browsing activity',
+    icon: Icons.public,
+    accentColor: AppColors.primaryBlueLight,
+    enabledByDefault: true,
+  ),
+  MonitoredAppInfo(
+    packageId: 'com.discord',
+    name: 'Discord',
+    description: 'Chat and communities',
+    icon: Icons.chat_bubble,
+    accentColor: AppColors.successGreen,
+  ),
+];
+
+/// Build the monitoring list for a rule, falling back to the bundled catalog
+/// when the device has not been configured yet.
+List<MonitoredApp> appsFromRule(MonitoringRuleModel? rule) {
+  final packages = rule?.monitoredPackages ?? const <String>[];
+  final sensitivity = rule?.sensitivity ?? Sensitivity.balanced;
+
+  final apps = <MonitoredApp>[
+    for (final info in monitoredAppCatalog)
       MonitoredApp(
-        name: 'YouTube',
-        description: 'Video and content platform',
-        enabled: true,
-        sensitivity: Sensitivity.balanced,
-        accentColor: AppColors.dangerRed,
-        icon: Icons.play_circle_fill,
+        name: info.name,
+        description: info.description,
+        enabled: packages.contains(info.packageId),
+        sensitivity: sensitivity,
+        accentColor: info.accentColor,
+        icon: info.icon,
+        packageId: info.packageId,
       ),
+  ];
+
+  for (final package in packages) {
+    if (monitoredAppCatalog.any((info) => info.packageId == package)) continue;
+    apps.add(
       MonitoredApp(
-        name: 'TikTok',
-        description: 'Short-form video platform',
+        name: packageLabel(package),
+        description: 'Monitored package',
         enabled: true,
-        sensitivity: Sensitivity.balanced,
-        accentColor: AppColors.purpleAccent,
-        icon: Icons.music_note,
-      ),
-      MonitoredApp(
-        name: 'Instagram',
-        description: 'Photos, reels, and messages',
-        enabled: false,
-        sensitivity: Sensitivity.balanced,
-        accentColor: AppColors.warningOrange,
-        icon: Icons.photo_camera,
-      ),
-      MonitoredApp(
-        name: 'Browser',
-        description: 'Web browsing activity',
-        enabled: true,
-        sensitivity: Sensitivity.balanced,
+        sensitivity: sensitivity,
         accentColor: AppColors.primaryBlueLight,
-        icon: Icons.public,
+        icon: Icons.apps,
+        packageId: package,
       ),
-      MonitoredApp(
-        name: 'Discord',
-        description: 'Chat and communities',
-        enabled: false,
-        sensitivity: Sensitivity.balanced,
-        accentColor: AppColors.successGreen,
-        icon: Icons.chat_bubble,
-      ),
+    );
+  }
+
+  return apps;
+}
+
+/// Turns `com.example.some_app` into `Some App` for unknown packages.
+String packageLabel(String package) {
+  final segments =
+      package.split('.').where((segment) => segment.trim().isNotEmpty).toList();
+  final raw = (segments.isEmpty ? package : segments.last)
+      .replaceAll(RegExp(r'[_-]+'), ' ')
+      .trim();
+  if (raw.isEmpty) return package;
+  return raw
+      .split(RegExp(r'\s+'))
+      .map(
+        (word) => word.isEmpty
+            ? word
+            : '${word[0].toUpperCase()}${word.substring(1)}',
+      )
+      .join(' ');
+}
+
+List<String> packagesFromApps(Iterable<MonitoredApp> apps) => [
+      for (final app in apps)
+        if (app.enabled)
+          app.packageId ?? app.name.trim().toLowerCase().replaceAll(' ', '_'),
     ];
 
-List<AlertItem> initialAlerts() => const [
-      AlertItem(
-        id: 'youtube',
-        app: 'YouTube',
-        title: 'Adult Content Detected',
-        detail:
-            'Automated scan flagged a video title and description attempting to bypass content filters.',
-        time: 'Today, 3:45 PM',
-        severity: Severity.high,
-        icon: Icons.visibility,
-        accentColor: AppColors.dangerRed,
-      ),
-      AlertItem(
-        id: 'discord',
-        app: 'Discord',
-        title: 'Harsh Language',
-        detail:
-            'Elevated use of profanity detected in a direct message. No direct threats identified.',
-        time: 'Today, 1:15 PM',
-        severity: Severity.medium,
-        icon: Icons.chat_bubble,
-        accentColor: AppColors.purpleAccent,
-      ),
-      AlertItem(
-        id: 'browser',
-        app: 'Browser',
-        title: 'Late Night Browsing',
-        detail: 'Device usage detected 50 minutes past the scheduled bedtime.',
-        time: 'Yesterday, 8:30 PM',
-        severity: Severity.low,
-        icon: Icons.public,
-        accentColor: AppColors.primaryBlueLight,
-      ),
-    ];
+List<MonitoredApp> initialApps() => appsFromRule(MonitoringRuleModel.defaults);
 
-List<HistoryEntry> initialHistory() => const [
-      HistoryEntry(
-        id: 'history-youtube',
-        app: 'YouTube',
-        event: 'Harsh Language',
-        detail: 'Automated flag based on captions detected in a video.',
-        time: '3:42 PM',
-        date: 'Today',
-        category: HistoryCategory.alert,
-        icon: Icons.visibility,
-        accentColor: AppColors.dangerRed,
-        alertId: 'discord',
-      ),
-      HistoryEntry(
-        id: 'history-safari',
-        app: 'Safari',
-        event: 'Late Access',
-        detail: 'Browsing outside usual scheduled hours.',
-        time: '8:30 PM',
-        date: 'Yesterday',
-        category: HistoryCategory.activity,
-        icon: Icons.public,
-        accentColor: AppColors.successGreen,
-      ),
-    ];
+AlertItem alertItemFromApi(Map<String, dynamic> json) {
+  final category = json['category'] as String?;
+  final deviceName = (json['device_name'] as String?)?.trim();
+  final appName =
+      deviceName == null || deviceName.isEmpty ? 'Child device' : deviceName;
+  final occurred = _asDate(json['occurred_at']) ??
+      _asDate(json['created_at']) ??
+      DateTime.now();
+
+  return AlertItem(
+    id: '${json['id'] ?? json['event_uuid'] ?? ''}',
+    app: appName,
+    title: labelForCategory(category),
+    detail:
+        '${labelForDecision(json['decision_reason'] as String?)} flagged this on $appName.',
+    time: formatRelative(occurred),
+    severity: severityFromRisk(json['risk_level'] as String?),
+    icon: iconForCategory(category),
+    accentColor: colorForCategory(category),
+    occurredAt: occurred,
+    status: (json['status'] as String?) ?? 'pending',
+  );
+}
+
+HistoryEntry historyEntryFromApi(Map<String, dynamic> json) {
+  final category = json['category'] as String?;
+  final riskLevel = json['risk_level'] as String?;
+  final deviceName = (json['device_name'] as String?)?.trim();
+  final occurred = _asDate(json['occurred_at']) ??
+      _asDate(json['created_at']) ??
+      DateTime.now();
+  final severity = severityFromRisk(riskLevel);
+  final alertId = json['alert_id'];
+
+  return HistoryEntry(
+    id: '${json['event_id'] ?? occurred.microsecondsSinceEpoch}',
+    app: deviceName == null || deviceName.isEmpty ? 'Child device' : deviceName,
+    event: labelForCategory(category),
+    detail:
+        '${labelForDecision(json['decision_reason'] as String?)} · ${(riskLevel ?? 'low').toUpperCase()} risk',
+    time: formatClock(occurred),
+    date: formatDayLabel(occurred),
+    category: severity == Severity.high
+        ? HistoryCategory.alert
+        : HistoryCategory.activity,
+    icon: iconForCategory(category),
+    accentColor: colorForCategory(category),
+    alertId: alertId?.toString(),
+  );
+}
+
+String labelForCategory(String? category) => switch (category) {
+      'sexual' => 'Adult Content Detected',
+      'violence' => 'Violent Content Detected',
+      'text' => 'Risky Text Detected',
+      _ => 'Content Flagged',
+    };
+
+IconData iconForCategory(String? category) => switch (category) {
+      'sexual' => Icons.visibility,
+      'violence' => Icons.warning_amber_rounded,
+      'text' => Icons.chat_bubble,
+      _ => Icons.shield_outlined,
+    };
+
+Color colorForCategory(String? category) => switch (category) {
+      'sexual' => AppColors.dangerRed,
+      'violence' => AppColors.warningOrange,
+      'text' => AppColors.purpleAccent,
+      _ => AppColors.primaryBlueLight,
+    };
+
+String labelForDecision(String? reason) => switch (reason) {
+      'visual' => 'A visual scan',
+      'text' => 'A text filter',
+      'combined' => 'A combined visual and text scan',
+      'manual' => 'A manual review',
+      _ => 'An automated scan',
+    };
+
+String formatClock(DateTime when) {
+  final hour = when.hour % 12 == 0 ? 12 : when.hour % 12;
+  final minute = when.minute.toString().padLeft(2, '0');
+  final suffix = when.hour >= 12 ? 'PM' : 'AM';
+  return '$hour:$minute $suffix';
+}
+
+String formatRelative(DateTime when) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(when.year, when.month, when.day);
+  final days = today.difference(day).inDays;
+  final clock = formatClock(when);
+  if (days <= 0) return 'Today, $clock';
+  if (days == 1) return 'Yesterday, $clock';
+  return '${_monthName(when.month)} ${when.day}, $clock';
+}
+
+String formatRelativeShort(DateTime when) {
+  final diff = DateTime.now().difference(when);
+  if (diff.inSeconds < 60) return 'just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays < 7) return '${diff.inDays}d ago';
+  return '${_monthName(when.month)} ${when.day}';
+}
+
+String formatDayLabel(DateTime when) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(when.year, when.month, when.day);
+  final days = today.difference(day).inDays;
+  if (days <= 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  return '${_monthName(when.month)} ${when.day}';
+}
+
+String _monthName(int month) => switch (month) {
+      1 => 'Jan',
+      2 => 'Feb',
+      3 => 'Mar',
+      4 => 'Apr',
+      5 => 'May',
+      6 => 'Jun',
+      7 => 'Jul',
+      8 => 'Aug',
+      9 => 'Sep',
+      10 => 'Oct',
+      11 => 'Nov',
+      12 => 'Dec',
+      _ => '',
+    };
+
+int? _asInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
+}
+
+DateTime? _asDate(dynamic value) {
+  if (value is! String || value.isEmpty) return null;
+  return DateTime.tryParse(value)?.toLocal();
+}
+

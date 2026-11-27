@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models.dart';
 import '../theme.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -12,6 +13,12 @@ class DashboardScreen extends StatelessWidget {
     required this.onAlerts,
     required this.onHistory,
     required this.onSettings,
+    this.deviceCount = 0,
+    this.onlineDevices = 0,
+    this.alertCount = 0,
+    this.deviceName,
+    this.deviceLastSeen,
+    this.recentActivity = const <HistoryEntry>[],
   });
 
   final bool paired;
@@ -21,6 +28,12 @@ class DashboardScreen extends StatelessWidget {
   final VoidCallback onAlerts;
   final VoidCallback onHistory;
   final VoidCallback onSettings;
+  final int deviceCount;
+  final int onlineDevices;
+  final int alertCount;
+  final String? deviceName;
+  final String? deviceLastSeen;
+  final List<HistoryEntry> recentActivity;
 
   @override
   Widget build(BuildContext context) {
@@ -67,11 +80,12 @@ class DashboardScreen extends StatelessWidget {
                         ),
                         child: Icon(Icons.notifications_none, size: 17, color: context.colors.textSecondary),
                       ),
-                      Positioned(
-                        top: -2,
-                        right: -2,
-                        child: CircleAvatar(radius: 4, backgroundColor: AppColors.dangerRedLight),
-                      ),
+                      if (alertCount > 0)
+                        Positioned(
+                          top: -2,
+                          right: -2,
+                          child: CircleAvatar(radius: 4, backgroundColor: AppColors.dangerRedLight),
+                        ),
                     ],
                   ),
                 ),
@@ -90,7 +104,17 @@ class DashboardScreen extends StatelessWidget {
             SizedBox(height: 20),
             Expanded(
               child: paired
-                  ? SingleChildScrollView(child: _DashboardData())
+                  ? SingleChildScrollView(
+                      child: _DashboardData(
+                        alertCount: alertCount,
+                        deviceCount: deviceCount,
+                        onlineDevices: onlineDevices,
+                        deviceName: deviceName,
+                        deviceLastSeen: deviceLastSeen,
+                        recentActivity: recentActivity,
+                        onHistory: onHistory,
+                      ),
+                    )
                   : _DashboardEmpty(onAddDevice: onAddDevice),
             ),
             SizedBox(height: 12),
@@ -215,10 +239,27 @@ class _DashboardEmpty extends StatelessWidget {
 }
 
 class _DashboardData extends StatelessWidget {
-  _DashboardData();
+  _DashboardData({
+    required this.alertCount,
+    required this.deviceCount,
+    required this.onlineDevices,
+    required this.recentActivity,
+    required this.onHistory,
+    this.deviceName,
+    this.deviceLastSeen,
+  });
+
+  final int alertCount;
+  final int deviceCount;
+  final int onlineDevices;
+  final List<HistoryEntry> recentActivity;
+  final VoidCallback onHistory;
+  final String? deviceName;
+  final String? deviceLastSeen;
 
   @override
   Widget build(BuildContext context) {
+    final allClear = alertCount == 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -252,12 +293,14 @@ class _DashboardData extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'All Clear',
+                              allClear ? 'All Clear' : 'Needs attention',
                               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xBFFFFFFF)),
                             ),
                             SizedBox(height: 8),
                             Text(
-                              'Monitoring is active and quiet.',
+                              allClear
+                                  ? 'Monitoring is active and quiet.'
+                                  : '$alertCount new alert${alertCount == 1 ? '' : 's'} to review.',
                               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white),
                             ),
                           ],
@@ -278,7 +321,7 @@ class _DashboardData extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      'Happy Monitoring Bro',
+                      '$deviceCount device${deviceCount == 1 ? '' : 's'} protected',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primaryBlue),
                     ),
                   ),
@@ -319,7 +362,7 @@ class _DashboardData extends StatelessWidget {
                     ),
                     SizedBox(height: 12),
                     Text(
-                      '0',
+                      '$alertCount',
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
                     ),
                     Text(
@@ -328,7 +371,7 @@ class _DashboardData extends StatelessWidget {
                     ),
                     SizedBox(height: 8),
                     Text(
-                      'Nothing flagged.',
+                      alertCount == 0 ? 'Nothing flagged.' : 'Tap to review.',
                       style: TextStyle(fontSize: 10, color: context.colors.textFaint),
                     ),
                   ],
@@ -351,19 +394,27 @@ class _DashboardData extends StatelessWidget {
                         Icon(Icons.smartphone, size: 17, color: AppColors.primaryBlueLight),
                         Spacer(),
                         Text(
-                          'â— Online',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.successGreen),
+                          onlineDevices > 0 ? '\u25CF Online' : '\u25CF Offline',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: onlineDevices > 0
+                                ? AppColors.successGreen
+                                : context.colors.textMuted,
+                          ),
                         ),
                       ],
                     ),
                     SizedBox(height: 12),
                     Text(
-                      'Alex\u2019s iPhone',
+                      deviceName ?? 'No device',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Last synced: 2m ago',
+                      deviceLastSeen ?? 'Waiting for first sync',
                       style: TextStyle(fontSize: 10, color: context.colors.textSecondary),
                     ),
                   ],
@@ -391,33 +442,41 @@ class _DashboardData extends StatelessWidget {
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
                     ),
                   ),
-                  Text(
-                    'View all \u203a',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primaryBlue),
+                  GestureDetector(
+                    onTap: onHistory,
+                    child: Text(
+                      'View all \u203a',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primaryBlue),
+                    ),
                   ),
                 ],
               ),
               SizedBox(height: 16),
-              _ActivityRow(
-                icon: Icons.schedule,
-                title: 'Screen time update',
-                detail: '2h 15m used today. Well within limits.',
-                time: '10:30 AM',
-              ),
-              SizedBox(height: 12),
-              _ActivityRow(
-                icon: Icons.check_circle_outline,
-                title: 'Safety check complete',
-                detail: 'No risky content found in the last scan.',
-                time: '9:15 AM',
-              ),
-              SizedBox(height: 12),
-              _ActivityRow(
-                icon: Icons.visibility_outlined,
-                title: 'Content approval',
-                detail: 'Approved a YouTube video requested by Alex.',
-                time: '8:02 AM',
-              ),
+              if (recentActivity.isEmpty)
+                Row(
+                  children: [
+                    Icon(Icons.shield_outlined, size: 16, color: context.colors.textFaint),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Nothing flagged yet. Activity from the child device will appear here.',
+                        style: TextStyle(fontSize: 12, height: 1.5, color: context.colors.textSecondary),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                for (var index = 0; index < recentActivity.length; index++) ...[
+                  if (index > 0) SizedBox(height: 12),
+                  _ActivityRow(
+                    icon: recentActivity[index].icon,
+                    title: recentActivity[index].event,
+                    detail: '${recentActivity[index].app} \u00b7 ${recentActivity[index].detail}',
+                    time: recentActivity[index].date == 'Today'
+                        ? recentActivity[index].time
+                        : recentActivity[index].date,
+                  ),
+                ],
             ],
           ),
         ),

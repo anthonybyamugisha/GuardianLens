@@ -15,6 +15,9 @@ class SettingsScreen extends StatelessWidget {
     required this.onSecurity,
     required this.onSignOut,
     required this.onBack,
+    this.userName = 'Your profile',
+    this.userEmail = '',
+    this.deviceLabel = 'No devices connected',
   });
 
   final bool paired;
@@ -27,6 +30,9 @@ class SettingsScreen extends StatelessWidget {
   final VoidCallback onSecurity;
   final VoidCallback onSignOut;
   final VoidCallback onBack;
+  final String userName;
+  final String userEmail;
+  final String deviceLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -87,12 +93,12 @@ class SettingsScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Menhya Joshua',
+                            userName,
                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
                           ),
                           SizedBox(height: 4),
                           Text(
-                            'menhya.joshua@example.com',
+                            userEmail.isEmpty ? 'No email added yet' : userEmail,
                             style: TextStyle(fontSize: 12, color: context.colors.textSecondary),
                           ),
                         ],
@@ -115,7 +121,7 @@ class SettingsScreen extends StatelessWidget {
                 _SettingsRow(
                   icon: Icons.smartphone,
                   title: 'Paired devices',
-                  detail: paired ? "Alex's iPhone \u00b7 Connected" : 'No devices connected',
+                  detail: deviceLabel,
                   onTap: onDevices,
                 ),
               ],
