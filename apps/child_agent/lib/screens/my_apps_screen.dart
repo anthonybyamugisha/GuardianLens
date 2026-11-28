@@ -48,7 +48,7 @@ class MyAppsScreen extends StatelessWidget {
                           width: 50,
                           height: 50,
                           decoration: BoxDecoration(
-                            color: app.accentColor.withOpacity(.1),
+                            color: app.accentColor.withValues(alpha: .1),
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Icon(

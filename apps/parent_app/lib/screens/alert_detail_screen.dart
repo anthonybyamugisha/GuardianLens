@@ -8,10 +8,15 @@ class AlertDetailScreen extends StatefulWidget {
   AlertDetailScreen({
     super.key,
     required this.alert,
+    required this.onResolve,
     required this.onBack,
   });
 
   final AlertItem alert;
+
+  /// Marks this alert resolved on the backend.
+  final Future<void> Function() onResolve;
+
   final VoidCallback onBack;
 
   @override
@@ -19,7 +24,31 @@ class AlertDetailScreen extends StatefulWidget {
 }
 
 class _AlertDetailScreenState extends State<AlertDetailScreen> {
-  bool _resolved = false;
+  late bool _resolved = widget.alert.isResolved;
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _resolve() async {
+    if (_saving || _resolved) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onResolve();
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _resolved = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not mark the alert resolved. Please try again.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -138,7 +167,7 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
                   ),
                   SizedBox(height: 12),
-                  _ActionRow(icon: Icons.chat_bubble_outline, text: 'Talk with Alex about what they saw'),
+                  _ActionRow(icon: Icons.chat_bubble_outline, text: 'Talk with your child about what they saw'),
                   SizedBox(height: 12),
                   _ActionRow(icon: Icons.tune, text: 'Review ${alert.app} monitoring sensitivity'),
                   SizedBox(height: 12),
@@ -167,27 +196,35 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
                 ),
               )
             else ...[
-              ElevatedButton(
-                onPressed: () {},
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryBlue,
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
+              if (_error != null) ...[
+                Container(
+                  padding: EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: context.colors.paleRedSurface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(fontSize: 12, color: AppColors.dangerRedLight),
+                  ),
                 ),
-                child: Text('Talk to Alex', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-              ),
-              SizedBox(height: 10),
+                SizedBox(height: 10),
+              ],
               OutlinedButton(
-                onPressed: () => setState(() => _resolved = true),
+                onPressed: _saving ? null : _resolve,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: context.colors.textSecondary,
                   padding: EdgeInsets.symmetric(vertical: 14),
                   side: BorderSide(color: context.colors.borderInput),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                child: Text('Mark as resolved', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                child: _saving
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text('Mark as resolved', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               ),
             ],
           ],

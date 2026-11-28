@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/fields.dart';
 
 class SecurityScreen extends StatefulWidget {
-  const SecurityScreen({super.key, required this.onBack});
+  const SecurityScreen({
+    super.key,
+    required this.api,
+    required this.onBack,
+  });
 
+  final ApiClient api;
   final VoidCallback onBack;
 
   @override
@@ -36,8 +42,8 @@ class _SecurityScreenState extends State<SecurityScreen> {
       setState(() => _error = 'Enter your current password.');
       return;
     }
-    if (next.length < 6) {
-      setState(() => _error = 'New password must be at least 6 characters.');
+    if (next.length < 8) {
+      setState(() => _error = 'New password must be at least 8 characters.');
       return;
     }
     if (next != confirm) {
@@ -47,16 +53,35 @@ class _SecurityScreenState extends State<SecurityScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _changed = false;
     });
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _changed = true;
-      _currentController.clear();
-      _newController.clear();
-      _confirmController.clear();
-    });
+
+    try {
+      await widget.api.changePassword(
+        oldPassword: current,
+        newPassword: next,
+      );
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _changed = true;
+        _currentController.clear();
+        _newController.clear();
+        _confirmController.clear();
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not update your password.';
+      });
+    }
   }
 
   @override
