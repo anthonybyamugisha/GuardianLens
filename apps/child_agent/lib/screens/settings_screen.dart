@@ -1,158 +1,494 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
 
-class ChildSettingsScreen extends StatelessWidget {
-  const ChildSettingsScreen({
-    super.key,
-    required this.onBack,
-  });
+import '../data/mock_data.dart';
+import '../models/faq.dart';
+import '../widgets/brand_logo.dart';
+import '../widgets/card_widget.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key, required this.onBack});
 
   final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return Scaffold(
-      backgroundColor: colors.pageBackground,
-      body: SafeArea(
-        child: Column(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+      children: [
+        Row(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 15),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: onBack,
-                    icon: Icon(
-                      Icons.arrow_back,
-                      color: colors.textSecondary,
+            Material(
+              color: const Color(0xFFF0EEF7),
+              shape: const CircleBorder(),
+              child: InkWell(
+                onTap: onBack,
+                customBorder: const CircleBorder(),
+                child: const SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Icon(
+                    Icons.person_outline,
+                    size: 20,
+                    color: Color(0xFF777483),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(child: _SettingsTitle()),
+          ],
+        ),
+        const SizedBox(height: 20),
+        const _SectionHeader(title: 'Profile'),
+        const SizedBox(height: 10),
+        CardWidget(
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF0757C9),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: Text(
+                    child.avatarInitials,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  Text(
-                    'Settings',
-                    style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      child.name,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Age ${child.age} · Protected by GuardianLens',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF777483),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const _StatusPill(
+                label: 'Active',
+                foreground: Color(0xFF1D9E75),
+                background: Color(0xFFD7F2E5),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const _SectionHeader(title: 'Connected parent'),
+        const SizedBox(height: 10),
+        CardWidget(
+          child: Row(
+            children: [
+              const _SettingsIcon(
+                icon: Icons.groups_outlined,
+                background: Color(0xFFE8F2FC),
+                foreground: Color(0xFF378ADD),
+                size: 40,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      child.parentName,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Text(
+                      'Your guardian and trusted adult',
+                      style: TextStyle(fontSize: 11, color: Color(0xFF777483)),
+                    ),
+                  ],
+                ),
+              ),
+              _StatusPill(
+                label: '● ${child.connectionStatus}',
+                foreground: const Color(0xFF1D9E75),
+                background: const Color(0xFFD7F2E5),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const _SectionHeader(title: 'Protection and privacy'),
+        const SizedBox(height: 10),
+        CardWidget(
+          child: Column(
+            children: [
+              const _PrivacyItem(
+                icon: Icons.visibility_outlined,
+                title: 'What GuardianLens monitors',
+                description: 'GuardianLens looks out for inappropriate videos, hurtful language, and risky websites in the apps your parent selected.',
+              ),
+              const SizedBox(height: 14),
+              const _PrivacyItem(
+                icon: Icons.smartphone,
+                title: 'Stays on your device',
+                description: 'Screen analysis happens right on your device. Screen images are never uploaded or shared with anyone.',
+              ),
+              const SizedBox(height: 14),
+              const _PrivacyItem(
+                icon: Icons.lock_outline,
+                title: 'Why monitoring is active',
+                description: 'Your parent turned on GuardianLens to help keep your time online safe and positive. Only they can change these settings.',
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0EEF7),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.verified_user_outlined,
+                      size: 16,
+                      color: Color(0xFF1D9E75),
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Monitoring permission',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    _StatusPill(
+                      label: 'Granted',
+                      foreground: Color(0xFF1D9E75),
+                      background: Color(0xFFD7F2E5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const _SectionHeader(title: 'Help and support'),
+        const SizedBox(height: 10),
+        ...faqs.map(
+          (faq) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _FaqItem(faq: faq),
+          ),
+        ),
+        CardWidget(
+          child: Column(
+            children: [
+              const _SupportRow(
+                icon: Icons.mail_outline,
+                label: 'Email us: support@guardianlens.example',
+              ),
+              const SizedBox(height: 14),
+              const _SupportRow(
+                icon: Icons.chat_bubble_outline,
+                label: 'Visit the help center',
+              ),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.help_outline,
+                    size: 14,
+                    color: Color(0xFF8D8A99),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Something urgent? Talk to a parent or another adult you trust first.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        height: 1.5,
+                      ),
+                    ),
                   ),
                 ],
               ),
-            ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
 
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  _SettingTile(
-                    icon: Icons.notifications_outlined,
-                    title: 'Notifications',
-                    subtitle: 'Manage safety notifications',
-                    onTap: () {},
-                  ),
-                  const SizedBox(height: 10),
+class _SettingsTitle extends StatelessWidget {
+  const _SettingsTitle();
 
-                  _SettingTile(
-                    icon: Icons.dark_mode_outlined,
-                    title: 'Appearance',
-                    subtitle: 'Light or dark theme',
-                    onTap: () {
-                      final current = AppThemeMode.notifier.value;
-
-                      AppThemeMode.notifier.value =
-                      current == ThemeMode.dark
-                          ? ThemeMode.light
-                          : ThemeMode.dark;
-                    },
-                  ),
-                  const SizedBox(height: 10),
-
-                  _SettingTile(
-                    icon: Icons.security_outlined,
-                    title: 'Safety & Privacy',
-                    subtitle: 'Learn how GuardianLens protects you',
-                    onTap: () {},
-                  ),
-                  const SizedBox(height: 10),
-
-                  _SettingTile(
-                    icon: Icons.info_outline,
-                    title: 'About GuardianLens',
-                    subtitle: 'Version 1.0.0',
-                    onTap: () {},
-                  ),
-                ],
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            BrandLogo(),
+            SizedBox(width: 8),
+            Text(
+              'GuardianLens',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF8D8A99),
               ),
             ),
           ],
+        ),
+        SizedBox(height: 2),
+        Text(
+          'Settings',
+          style: TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.04,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    required this.label,
+    required this.foreground,
+    required this.background,
+  });
+
+  final String label;
+  final Color foreground;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: foreground,
         ),
       ),
     );
   }
 }
 
-class _SettingTile extends StatelessWidget {
-  const _SettingTile({
+class _PrivacyItem extends StatelessWidget {
+  const _PrivacyItem({
     required this.icon,
     required this.title,
-    required this.subtitle,
-    required this.onTap,
+    required this.description,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+  final String description;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.all(17),
-        decoration: BoxDecoration(
-          color: colors.cardBackground,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: colors.borderSubtle,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SettingsIcon(
+          icon: icon,
+          background: const Color(0xFFE8F2FC),
+          foreground: const Color(0xFF378ADD),
+          size: 32,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                description,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF777483),
+                  height: 1.6,
+                ),
+              ),
+            ],
           ),
         ),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              color: AppColors.primaryBlue,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      ],
+    );
+  }
+}
+
+class _SettingsIcon extends StatelessWidget {
+  const _SettingsIcon({
+    required this.icon,
+    required this.background,
+    required this.foreground,
+    required this.size,
+  });
+
+  final IconData icon;
+  final Color background;
+  final Color foreground;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(icon, size: size == 32 ? 15 : 18, color: foreground),
+    );
+  }
+}
+
+class _FaqItem extends StatefulWidget {
+  const _FaqItem({required this.faq});
+
+  final FAQ faq;
+
+  @override
+  State<_FaqItem> createState() => _FaqItemState();
+}
+
+class _FaqItemState extends State<_FaqItem> {
+  bool _isOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFECEAF2)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(() => _isOpen = !_isOpen),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w600,
+                  Expanded(
+                    child: Text(
+                      widget.faq.question,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 12,
-                    ),
+                  Icon(
+                    _isOpen
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: const Color(0xFF8D8A99),
                   ),
                 ],
               ),
             ),
-            Icon(
-              Icons.chevron_right,
-              color: colors.chevronGrey,
+          ),
+          if (_isOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  widget.faq.answer,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF777483),
+                    height: 1.6,
+                  ),
+                ),
+              ),
             ),
-          ],
-        ),
+        ],
       ),
+    );
+  }
+}
+
+class _SupportRow extends StatelessWidget {
+  const _SupportRow({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 15, color: const Color(0xFF378ADD)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const Icon(Icons.chevron_right, size: 15, color: Color(0xFFC2BFCD)),
+      ],
     );
   }
 }
