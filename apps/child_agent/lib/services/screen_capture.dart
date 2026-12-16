@@ -26,6 +26,27 @@ class ScreenCapture {
     return _channel.invokeMethod<Uint8List>('capture');
   }
 
+  /// Package id of the app currently on screen, when Usage access was granted.
+  /// Returns `null` on unsupported platforms or without that permission.
+  Future<String?> foregroundPackage() async {
+    try {
+      return await _channel.invokeMethod<String>('foregroundPackage');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Opens Android's Usage access settings so per-app limits can be precise.
+  Future<void> openUsageAccess() async {
+    try {
+      await _channel.invokeMethod<void>('openUsageAccess');
+    } on MissingPluginException {
+      // Desktop previews have no usage settings; nothing to do.
+    }
+  }
+
   /// Stops the native capture service.
   Future<void> stop() => _channel.invokeMethod<void>('stop');
 }

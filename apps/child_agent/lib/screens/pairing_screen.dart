@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../services/api_client.dart';
+import '../services/device_session.dart';
 import '../theme.dart';
-import 'pairing_failed_screen.dart';
 import 'pairing_success_screen.dart';
 
 class PairingScreen extends StatefulWidget {
   const PairingScreen({
     super.key,
+    required this.api,
     required this.onPaired,
   });
 
+  final ChildApiClient api;
   final VoidCallback onPaired;
 
   @override
@@ -17,64 +22,71 @@ class PairingScreen extends StatefulWidget {
 
 class _PairingScreenState extends State<PairingScreen> {
   final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _nameController =
+      TextEditingController(text: 'My phone');
 
   bool _isConnecting = false;
-
-  // Temporary demo code.
-  // This will later be checked through the backend.
-  static const String demoCode = '482167';
+  String? _error;
 
   @override
   void dispose() {
     _codeController.dispose();
+    _nameController.dispose();
     super.dispose();
   }
 
-  Future<void> _connect() async {
-    final code = _codeController.text.trim();
+  String get _normalisedCode => _codeController.text
+      .replaceAll(RegExp('[^A-Za-z0-9]'), '')
+      .toUpperCase();
 
-    if (code.length != 6) {
-      _showMessage('Please enter the 6-digit code.');
+  Future<void> _connect() async {
+    final code = _normalisedCode;
+    final name = _nameController.text.trim();
+
+    if (code.length < 8) {
+      setState(() => _error = 'Enter the full code from the parent app.');
+      return;
+    }
+    if (name.isEmpty) {
+      setState(() => _error = 'Give this device a name first.');
       return;
     }
 
     setState(() {
       _isConnecting = true;
+      _error = null;
     });
 
-    await Future.delayed(const Duration(milliseconds: 700));
+    try {
+      final paired = await widget.api.redeemPairingCode(
+        code: code,
+        name: name,
+      );
+      final session = DeviceSession.fromPairedDevice(paired);
+      await session.save();
+      widget.api.credential = session.credential;
 
-    if (!mounted) return;
-
-    setState(() {
-      _isConnecting = false;
-    });
-
-    if (code == demoCode) {
+      if (!mounted) return;
+      setState(() => _isConnecting = false);
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => PairingSuccessScreen(
-            onContinue: widget.onPaired,
-          ),
+          builder: (_) => PairingSuccessScreen(onContinue: widget.onPaired),
         ),
       );
-    } else {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PairingFailedScreen(
-            onTryAgain: () => Navigator.pop(context),
-          ),
-        ),
-      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = 'Could not connect right now. Please try again.';
+      });
     }
-  }
-
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
   }
 
   @override
@@ -116,11 +128,12 @@ class _PairingScreenState extends State<PairingScreen> {
                   const SizedBox(height: 10),
 
                   Text(
-                    'Ask your parent or guardian for the 6-digit GuardianLens code to connect your device.',
+                    'Ask your parent or guardian for the pairing code shown '
+                    'in the GuardianLens Parent app.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: colors.textSecondary,
-                      height: 1.5,
-                    ),
+                          color: colors.textSecondary,
+                          height: 1.5,
+                        ),
                     textAlign: TextAlign.center,
                   ),
 
@@ -142,7 +155,7 @@ class _PairingScreenState extends State<PairingScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Pairing code',
+                          'Device name',
                           style: TextStyle(
                             color: colors.textPrimary,
                             fontSize: 14,
@@ -153,22 +166,18 @@ class _PairingScreenState extends State<PairingScreen> {
                         const SizedBox(height: 10),
 
                         TextField(
-                          controller: _codeController,
-                          keyboardType: TextInputType.number,
-                          maxLength: 6,
-                          textAlign: TextAlign.center,
+                          controller: _nameController,
+                          textCapitalization: TextCapitalization.words,
+                          maxLength: 60,
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 8,
+                            fontSize: 16,
                           ),
                           decoration: InputDecoration(
                             counterText: '',
-                            hintText: '000000',
+                            hintText: 'e.g. Alex’s phone',
                             hintStyle: TextStyle(
                               color: colors.textPlaceholder,
-                              letterSpacing: 8,
                             ),
                             filled: true,
                             fillColor: colors.inputBackground,
@@ -196,6 +205,95 @@ class _PairingScreenState extends State<PairingScreen> {
 
                         const SizedBox(height: 18),
 
+                        Text(
+                          'Pairing code',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        TextField(
+                          controller: _codeController,
+                          keyboardType: TextInputType.text,
+                          textCapitalization: TextCapitalization.characters,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          maxLength: 14,
+                          textAlign: TextAlign.center,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp('[A-Za-z0-9-]'),
+                            ),
+                            UpperCaseTextFormatter(),
+                          ],
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 2,
+                          ),
+                          decoration: InputDecoration(
+                            counterText: '',
+                            hintText: 'GL-XXXX-XXXX',
+                            hintStyle: TextStyle(
+                              color: colors.textPlaceholder,
+                              letterSpacing: 2,
+                            ),
+                            filled: true,
+                            fillColor: colors.inputBackground,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: colors.borderInput,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: colors.borderInput,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(
+                                color: AppColors.primaryBlue,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        if (_error != null) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.error_outline,
+                                size: 16,
+                                color: AppColors.dangerRedLight,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _error!,
+                                  style: const TextStyle(
+                                    color: AppColors.dangerRedLight,
+                                    fontSize: 12,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+
+                        const SizedBox(height: 18),
+
                         SizedBox(
                           width: double.infinity,
                           height: 50,
@@ -212,19 +310,19 @@ class _PairingScreenState extends State<PairingScreen> {
                             ),
                             child: _isConnecting
                                 ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: Colors.white,
-                              ),
-                            )
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: Colors.white,
+                                    ),
+                                  )
                                 : const Text(
-                              'Connect',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                                    'Connect',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                           ),
                         ),
                       ],
@@ -260,6 +358,21 @@ class _PairingScreenState extends State<PairingScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Keeps pairing input upper-case without fighting the cursor position.
+class UpperCaseTextFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return newValue.copyWith(
+      text: newValue.text.toUpperCase(),
+      selection: newValue.selection,
+      composing: TextRange.empty,
     );
   }
 }

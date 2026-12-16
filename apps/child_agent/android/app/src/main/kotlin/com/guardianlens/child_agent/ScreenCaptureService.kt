@@ -102,8 +102,12 @@ class ScreenCaptureService : Service() {
 
     private fun startProjection(resultCode: Int, data: Intent) {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection = try {
+        val projection: MediaProjection = try {
             manager.getMediaProjection(resultCode, data)
+                ?: run {
+                    stopSelf()
+                    return
+                }
         } catch (error: Exception) {
             stopSelf()
             return

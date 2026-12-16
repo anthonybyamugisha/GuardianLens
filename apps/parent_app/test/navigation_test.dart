@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:parent_app/main.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   http.Client fakeApiClient() => MockClient((request) async {
         if (request.url.path.endsWith('/login/')) return http.Response('', 200);
         if (request.url.path.endsWith('/register/')) return http.Response('', 201);

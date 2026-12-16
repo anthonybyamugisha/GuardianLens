@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Brand colors that stay constant across light and dark themes.
 class AppColors {
@@ -332,8 +333,44 @@ class AppTheme {
 }
 
 /// Global controller for switching between light, dark, and system themes.
+///
+/// The choice is persisted so it survives a full app restart.
 class AppThemeMode {
   AppThemeMode._();
 
-  static final ValueNotifier<ThemeMode> notifier = ValueNotifier(ThemeMode.system);
+  static const String _storageKey = 'guardianlens.theme_mode';
+
+  static final ValueNotifier<ThemeMode> notifier =
+      ValueNotifier(ThemeMode.system);
+
+  static Future<void> initialize() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      notifier.value = _fromName(prefs.getString(_storageKey));
+    } catch (_) {
+      // Storage is optional; the in-memory theme still works.
+    }
+  }
+
+  static Future<void> set(ThemeMode mode) async {
+    notifier.value = mode;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_storageKey, _name(mode));
+    } catch (_) {
+      // Storage is optional; the selected theme is still applied immediately.
+    }
+  }
+
+  static String _name(ThemeMode mode) => switch (mode) {
+        ThemeMode.system => 'system',
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+      };
+
+  static ThemeMode _fromName(String? value) => switch (value) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
 }

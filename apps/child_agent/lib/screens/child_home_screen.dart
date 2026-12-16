@@ -168,7 +168,7 @@ class _ProtectionCard extends StatelessWidget {
         color: colors.paleGreenSurface,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: AppColors.successGreen.withOpacity(.15),
+          color: AppColors.successGreen.withValues(alpha: .15),
         ),
       ),
       child: Row(
@@ -177,7 +177,7 @@ class _ProtectionCard extends StatelessWidget {
             width: 58,
             height: 58,
             decoration: BoxDecoration(
-              color: AppColors.successGreen.withOpacity(.12),
+              color: AppColors.successGreen.withValues(alpha: .12),
               shape: BoxShape.circle,
             ),
             child: const Icon(
@@ -290,7 +290,7 @@ class _ActivityTile extends StatelessWidget {
             width: 43,
             height: 43,
             decoration: BoxDecoration(
-              color: activity.color.withOpacity(.1),
+              color: activity.color.withValues(alpha: .1),
               shape: BoxShape.circle,
             ),
             child: Icon(

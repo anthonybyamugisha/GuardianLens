@@ -22,6 +22,10 @@ class DevUserAuthentication(BaseAuthentication):
     """Authenticate every request as a shared, auto-created demo user."""
 
     def authenticate(self, request):
+        # A real token wins: skip the bypass so a signed-in parent (or a child
+        # device) keeps its own identity, and expired tokens still surface 401.
+        if request.META.get("HTTP_AUTHORIZATION", "").strip():
+            return None
         user_model = get_user_model()
         user, _ = user_model.objects.get_or_create(
             username=DEMO_USERNAME,

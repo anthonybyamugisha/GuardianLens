@@ -1,22 +1,44 @@
 import 'package:flutter/material.dart';
 
+import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/fields.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.onBack});
+  const ProfileScreen({
+    super.key,
+    required this.api,
+    required this.onBack,
+    this.initialName,
+    this.initialEmail,
+  });
 
+  final ApiClient api;
   final VoidCallback onBack;
+  final String? initialName;
+  final String? initialEmail;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final _nameController = TextEditingController(text: 'Joshua Byamugisha');
-  final _emailController = TextEditingController(text: 'menhyajoshua@gmail.com');
+  late final TextEditingController _nameController =
+      TextEditingController(text: widget.initialName ?? '');
+  late final TextEditingController _emailController =
+      TextEditingController(text: widget.initialEmail ?? '');
   bool _loading = false;
   bool _saved = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if ((widget.initialName ?? '').isEmpty ||
+        (widget.initialEmail ?? '').isEmpty) {
+      _loadProfile();
+    }
+  }
 
   @override
   void dispose() {
@@ -25,19 +47,65 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
+  Future<void> _loadProfile() async {
+    try {
+      final data = await widget.api.me();
+      if (!mounted) return;
+      setState(() {
+        _nameController.text = (data['name'] as String?) ?? '';
+        _emailController.text = (data['email'] as String?) ?? '';
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not load your profile.');
+    }
+  }
+
   Future<void> _save() async {
     final name = _nameController.text.trim();
-    if (name.isEmpty) return;
-    setState(() => _loading = true);
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
+    final email = _emailController.text.trim();
+
+    if (name.isEmpty) {
+      setState(() => _error = 'Enter your name.');
+      return;
+    }
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+
     setState(() {
-      _loading = false;
-      _saved = true;
+      _loading = true;
+      _error = null;
+      _saved = false;
     });
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _saved = false);
-    });
+
+    try {
+      await widget.api.updateProfile(name: name, email: email);
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _saved = true;
+      });
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _saved = false);
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not save your profile.';
+      });
+    }
   }
 
   @override
@@ -112,6 +180,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     placeholder: 'you@email.com',
                     controller: _emailController,
                   ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 16),
+                    ErrorBanner(message: _error!),
+                  ],
                   if (_saved) ...[
                     const SizedBox(height: 16),
                     Container(

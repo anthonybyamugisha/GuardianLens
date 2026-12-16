@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/fields.dart';
 import '../widgets/toggle.dart';
 
 class MonitoringScreen extends StatefulWidget {
@@ -11,12 +12,24 @@ class MonitoringScreen extends StatefulWidget {
     required this.onAppsChange,
     required this.onSelectApp,
     required this.onBack,
+    this.loading = false,
+    this.error,
+    this.onRefresh,
+    this.ruleVersion,
+    this.ruleSynced = false,
+    this.controlExplanations = const <String>[],
   });
 
   final List<MonitoredApp> apps;
   final ValueChanged<List<MonitoredApp>> onAppsChange;
   final ValueChanged<String> onSelectApp;
   final VoidCallback onBack;
+  final bool loading;
+  final String? error;
+  final Future<void> Function()? onRefresh;
+  final int? ruleVersion;
+  final bool ruleSynced;
+  final List<String> controlExplanations;
 
   @override
   State<MonitoringScreen> createState() => _MonitoringScreenState();
@@ -152,11 +165,90 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
               ],
             ),
           ),
+          if (widget.ruleVersion != null) ...[
+            SizedBox(height: 8),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Icon(
+                    widget.ruleSynced ? Icons.check_circle_outline : Icons.sync,
+                    size: 13,
+                    color: widget.ruleSynced ? AppColors.successGreen : AppColors.warningOrange,
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    widget.ruleSynced
+                        ? 'Rule v${widget.ruleVersion} applied on device'
+                        : 'Rule v${widget.ruleVersion} waiting for the device',
+                    style: TextStyle(fontSize: 11, color: context.colors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (widget.controlExplanations.isNotEmpty) ...[
+            SizedBox(height: 12),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Container(
+                width: double.infinity,
+                padding: EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: context.colors.blueSurface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.info_outline,
+                            size: 14, color: AppColors.primaryBlueLight),
+                        SizedBox(width: 6),
+                        Text(
+                          'How your rules read',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: context.colors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 6),
+                    for (final explanation in widget.controlExplanations)
+                      Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          explanation,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.4,
+                            color: context.colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (widget.error != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: ErrorBanner(message: widget.error!),
+            ),
           SizedBox(height: 12),
           Expanded(
-            child: ListView.separated(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              itemCount: filtered.length,
+            child: widget.loading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: widget.onRefresh ?? () async {},
+                    child: ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.symmetric(horizontal: 20),
+                      itemCount: filtered.length,
               separatorBuilder: (_, _) => SizedBox(height: 10),
               itemBuilder: (context, index) {
                 final app = filtered[index];
@@ -201,6 +293,17 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 12, color: context.colors.textFaint),
                               ),
+                              if (!app.control.isEmpty) ...[
+                                SizedBox(height: 4),
+                                Text(
+                                  app.control.summary,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primaryBlueLight,
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -212,7 +315,8 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                   ),
                 );
               },
-            ),
+                  ),
+                ),
           ),
           if (_showAdd)
             Padding(

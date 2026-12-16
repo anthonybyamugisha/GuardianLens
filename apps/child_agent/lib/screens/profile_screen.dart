@@ -44,20 +44,17 @@ class ChildProfileScreen extends StatelessWidget {
             CircleAvatar(
               radius: 46,
               backgroundColor: AppColors.primaryBlue,
-              child: const Text(
-                'A',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                ),
+              child: const Icon(
+                Icons.person_outline,
+                color: Colors.white,
+                size: 40,
               ),
             ),
 
             const SizedBox(height: 12),
 
             Text(
-              'Alex',
+              'Child device',
               style: TextStyle(
                 color: colors.textPrimary,
                 fontSize: 20,

@@ -90,6 +90,13 @@ GuardianLens/
 └── README.md
 ```
 
+## Documentation
+
+- [`docs/backend-data-model.md`](docs/backend-data-model.md) — entities and
+  relationships in the Django backend.
+- [`docs/api-contract.md`](docs/api-contract.md) — endpoints, authentication and
+  payloads shared by the parent app and child agent.
+
 ## Machine Learning Model
 
 The child agent classifies screen frames **on the device** with a small

@@ -14,10 +14,18 @@ class MonitorController {
   MonitorController({
     required this.classifier,
     this.screenCapture = const ScreenCapture(),
-  });
+    double threshold = ModerationConfig.unsafeThreshold,
+    Duration sampleInterval = ModerationConfig.sampleInterval,
+  }) {
+    _threshold = threshold;
+    _sampleInterval = sampleInterval;
+  }
 
   final ModeratorClassifier classifier;
   final ScreenCapture screenCapture;
+
+  double _threshold = ModerationConfig.unsafeThreshold;
+  Duration _sampleInterval = ModerationConfig.sampleInterval;
 
   /// Called for every classified frame, with the frame's JPEG bytes.
   void Function(ModerationResult result, Uint8List frameJpeg)? onResult;
@@ -36,6 +44,29 @@ class MonitorController {
 
   bool get isRunning => _running;
 
+  /// P(unsafe) value at which a frame is treated as unsafe.
+  double get threshold => _threshold;
+
+  set threshold(double value) => _threshold = value.clamp(0.0, 1.0);
+
+  /// Package id of the app on screen, used to enforce per-app controls.
+  Future<String?> foregroundPackage() => screenCapture.foregroundPackage();
+
+  /// Opens the system setting required to read the foreground package.
+  Future<void> openUsageAccess() => screenCapture.openUsageAccess();
+
+  /// How often the screen is sampled while protection is active.
+  Duration get sampleInterval => _sampleInterval;
+
+  set sampleInterval(Duration value) {
+    if (value == _sampleInterval || value.inSeconds <= 0) return;
+    _sampleInterval = value;
+    if (_running) {
+      _timer?.cancel();
+      _timer = Timer.periodic(_sampleInterval, (_) => _tick());
+    }
+  }
+
   /// Requests capture permission and starts periodic sampling.
   Future<bool> start() async {
     if (_running) return true;
@@ -43,7 +74,7 @@ class MonitorController {
     if (!granted) return false;
     _running = true;
     _lastHash = null;
-    _timer = Timer.periodic(ModerationConfig.sampleInterval, (_) => _tick());
+    _timer = Timer.periodic(_sampleInterval, (_) => _tick());
     unawaited(_tick());
     return true;
   }
@@ -72,7 +103,7 @@ class MonitorController {
       }
       _lastHash = hash;
 
-      final result = classifier.classify(frame);
+      final result = classifier.classify(frame, threshold: _threshold);
       onResult?.call(result, bytes);
 
       if (result.isUnsafe && _cooldownElapsed) {

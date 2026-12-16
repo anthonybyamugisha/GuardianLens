@@ -38,7 +38,7 @@ class PairingSuccessScreen extends StatelessWidget {
             ),
             SizedBox(height: 12),
             Text(
-              'Alex\u2019s phone is now linked to your dashboard. Monitoring is active and quiet.',
+              'The child device is now linked to your dashboard. Monitoring starts as soon as it is enabled.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, height: 1.6, color: context.colors.textSecondary),
             ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/fields.dart';
 
 class HistoryScreen extends StatefulWidget {
   HistoryScreen({
@@ -9,11 +10,17 @@ class HistoryScreen extends StatefulWidget {
     required this.history,
     required this.onSelectAlert,
     required this.onBack,
+    this.loading = false,
+    this.error,
+    this.onRefresh,
   });
 
   final List<HistoryEntry> history;
   final ValueChanged<String> onSelectAlert;
   final VoidCallback onBack;
+  final bool loading;
+  final String? error;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -154,37 +161,84 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
           ),
           SizedBox(height: 16),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              children: _grouped.entries.map((entry) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      entry.key.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                        color: context.colors.textFaint,
-                      ),
-                    ),
-                    SizedBox(height: 8),
-                    ...entry.value.map(
-                      (item) => Padding(
-                        padding: EdgeInsets.only(bottom: 10),
-                        child: _HistoryItem(item: item, onTap: () {
-                          final alertId = item.alertId;
-                          if (alertId != null) widget.onSelectAlert(alertId);
-                        }),
-                      ),
-                    ),
-                    SizedBox(height: 8),
-                  ],
-                );
-              }).toList(),
+          if (widget.error != null)
+            Padding(
+              padding: EdgeInsets.only(bottom: 12, left: 20, right: 20),
+              child: ErrorBanner(message: widget.error!),
             ),
+          Expanded(
+            child: widget.loading
+                ? const Center(child: CircularProgressIndicator())
+                : _filtered.isEmpty
+                    ? _EmptyHistory(onRefresh: widget.onRefresh)
+                    : RefreshIndicator(
+                        onRefresh: widget.onRefresh ?? () async {},
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.symmetric(horizontal: 20),
+                          children: _grouped.entries.map((entry) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  entry.key.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.8,
+                                    color: context.colors.textFaint,
+                                  ),
+                                ),
+                                SizedBox(height: 8),
+                                ...entry.value.map(
+                                  (item) => Padding(
+                                    padding: EdgeInsets.only(bottom: 10),
+                                    child: _HistoryItem(
+                                      item: item,
+                                      onTap: item.alertId == null
+                                          ? null
+                                          : () => widget.onSelectAlert(item.alertId!),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(height: 8),
+                              ],
+                            );
+                          }).toList(),
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyHistory extends StatelessWidget {
+  _EmptyHistory({this.onRefresh});
+
+  final Future<void> Function()? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: onRefresh ?? () async {},
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+        children: [
+          Icon(Icons.history, size: 40, color: context.colors.textPlaceholder),
+          SizedBox(height: 16),
+          Text(
+            'No activity yet',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
+          ),
+          SizedBox(height: 8),
+          Text(
+            'Moderation activity from your child\u2019s devices will appear here.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, height: 1.6, color: context.colors.textSecondary),
           ),
         ],
       ),
@@ -196,7 +250,7 @@ class _HistoryItem extends StatelessWidget {
   _HistoryItem({required this.item, required this.onTap});
 
   final HistoryEntry item;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

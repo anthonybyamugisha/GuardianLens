@@ -1,70 +1,105 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/safety_notification.dart';
 import 'screens/home_screen.dart';
+import 'screens/pairing_screen.dart';
+import 'screens/protection_screen.dart';
 import 'screens/safety_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/setup_flow.dart';
+import 'services/api_client.dart';
+import 'services/device_session.dart';
+import 'theme.dart';
 import 'widgets/warning_overlay.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppThemeMode.initialize();
   runApp(const GuardianLensChildApp());
 }
 
 class GuardianLensChildApp extends StatelessWidget {
-  const GuardianLensChildApp({super.key});
+  const GuardianLensChildApp({super.key, this.httpClient});
+
+  final http.Client? httpClient;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'GuardianLens',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.light,
-        scaffoldBackgroundColor: const Color(0xFFF4F2FA),
-        colorScheme: const ColorScheme.light(
-          primary: Color(0xFF0757C9),
-          secondary: Color(0xFF1D9E75),
-          surface: Color(0xFFFBFAFF),
-          background: Color(0xFFF4F2FA),
-        ),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppThemeMode.notifier,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'GuardianLens',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: mode,
+        home: ChildAppRoot(httpClient: httpClient),
       ),
-      home: const AppEntry(),
     );
   }
 }
 
-/// Checks whether onboarding has been completed before and shows either the
-/// SetupFlow or the main app shell.
-class AppEntry extends StatefulWidget {
-  const AppEntry({super.key});
+/// Restores an existing pairing or shows setup before entering the child app.
+class ChildAppRoot extends StatefulWidget {
+  const ChildAppRoot({super.key, this.httpClient});
+
+  final http.Client? httpClient;
 
   @override
-  State<AppEntry> createState() => _AppEntryState();
+  State<ChildAppRoot> createState() => _ChildAppRootState();
 }
 
-class _AppEntryState extends State<AppEntry> {
+class _ChildAppRootState extends State<ChildAppRoot> {
+  late final ChildApiClient _api = ChildApiClient(client: widget.httpClient);
+  DeviceSession? _session;
   bool _setupComplete = false;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _checkSetupComplete();
+    _restore();
   }
 
-  Future<void> _checkSetupComplete() async {
+  Future<void> _restore() async {
+    final results = await Future.wait<Object?>([
+      DeviceSession.load(),
+      SharedPreferences.getInstance(),
+    ]);
+    if (!mounted) return;
+
+    final session = results[0] as DeviceSession?;
+    final prefs = results[1] as SharedPreferences;
+    _session = session;
+    _setupComplete = prefs.getBool('is_setup_complete') ?? session != null;
+    _api.credential = session?.credential;
+    setState(() => _loading = false);
+  }
+
+  void _onPaired() {
+    _restore();
+  }
+
+  Future<void> _onUnpaired() async {
     final prefs = await SharedPreferences.getInstance();
-    if (mounted) {
-      setState(() {
-        _setupComplete = prefs.getBool('is_setup_complete') ?? false;
-        _loading = false;
-      });
-    }
+    await prefs.setBool('is_setup_complete', false);
+    if (!mounted) return;
+    setState(() {
+      _session = null;
+      _setupComplete = false;
+      _api.credential = null;
+    });
+  }
+
+  Future<void> _onSetupComplete() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('is_setup_complete', true);
+    if (!mounted) return;
+    setState(() => _setupComplete = true);
   }
 
   @override
@@ -72,24 +107,31 @@ class _AppEntryState extends State<AppEntry> {
     if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    if (!_setupComplete) {
-      return SetupFlow(onComplete: _markSetupComplete);
-    }
-    return const ChildAppShell();
-  }
 
-  Future<void> _markSetupComplete() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('is_setup_complete', true);
-    if (mounted) {
-      setState(() => _setupComplete = true);
+    final session = _session;
+    if (session == null) {
+      if (!_setupComplete) {
+        return SetupFlow(onComplete: _onSetupComplete);
+      }
+      return PairingScreen(api: _api, onPaired: _onPaired);
     }
+
+    return ChildAppShell(api: _api, session: session, onUnpaired: _onUnpaired);
   }
 }
 
-/// Main app shell with bottom navigation (Home, Safety, Settings).
+/// Child dashboard, safety history, settings, and linked-device protection.
 class ChildAppShell extends StatefulWidget {
-  const ChildAppShell({super.key});
+  const ChildAppShell({
+    super.key,
+    required this.api,
+    required this.session,
+    required this.onUnpaired,
+  });
+
+  final ChildApiClient api;
+  final DeviceSession session;
+  final VoidCallback onUnpaired;
 
   @override
   State<ChildAppShell> createState() => _ChildAppShellState();
@@ -135,6 +177,12 @@ class _ChildAppShellState extends State<ChildAppShell> {
         );
       case 2:
         return SettingsScreen(onBack: () => _onItemTapped(0));
+      case 3:
+        return ModerationScreen(
+          api: widget.api,
+          session: widget.session,
+          onUnpaired: widget.onUnpaired,
+        );
       default:
         return HomeScreen(
           onOpenSafety: () => _onItemTapped(1),
@@ -215,6 +263,12 @@ class _ChildAppShellState extends State<ChildAppShell> {
                                     icon: Icons.settings,
                                     active: _selectedIndex == 2,
                                     onTap: () => _onItemTapped(2),
+                                  ),
+                                  _NavItem(
+                                    label: 'Protection',
+                                    icon: Icons.shield_moon_outlined,
+                                    active: _selectedIndex == 3,
+                                    onTap: () => _onItemTapped(3),
                                   ),
                                 ],
                               ),

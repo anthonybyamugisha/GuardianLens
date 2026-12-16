@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:parent_app/main.dart';
 import 'package:parent_app/theme.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   tearDown(() {
     AppThemeMode.notifier.value = ThemeMode.system;
   });
 
   testWidgets('GuardianLens shows the welcome screen', (WidgetTester tester) async {
     await tester.pumpWidget(const GuardianLensApp());
+    await tester.pumpAndSettle();
 
     expect(find.textContaining('GuardianLens', findRichText: true), findsWidgets);
     expect(find.text('Get Started'), findsOneWidget);
@@ -19,6 +25,7 @@ void main() {
 
   testWidgets('Navigates to signup screen', (WidgetTester tester) async {
     await tester.pumpWidget(const GuardianLensApp());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Get Started'));
     await tester.pumpAndSettle();
@@ -29,6 +36,7 @@ void main() {
 
   testWidgets('Login shows a validation error for an invalid email', (WidgetTester tester) async {
     await tester.pumpWidget(const GuardianLensApp());
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Log In'));
     await tester.pumpAndSettle();
@@ -49,5 +57,16 @@ void main() {
 
     final context = tester.element(find.text('Get Started'));
     expect(Theme.of(context).brightness, Brightness.dark);
+  });
+
+  test('theme choice is persisted and restored on the next launch', () async {
+    await AppThemeMode.set(ThemeMode.dark);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('guardianlens.theme_mode'), 'dark');
+
+    AppThemeMode.notifier.value = ThemeMode.system;
+    await AppThemeMode.initialize();
+
+    expect(AppThemeMode.notifier.value, ThemeMode.dark);
   });
 }

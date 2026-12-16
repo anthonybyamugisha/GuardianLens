@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../models.dart';
+import '../services/api_client.dart';
 import '../theme.dart';
+import '../widgets/fields.dart';
 import '../widgets/toggle.dart';
 
 class SettingsSubScreen extends StatelessWidget {
@@ -50,12 +53,20 @@ class SettingsSubScreen extends StatelessWidget {
 class SettingsDevicesScreen extends StatelessWidget {
   SettingsDevicesScreen({
     super.key,
-    required this.paired,
+    required this.devices,
+    required this.loading,
+    required this.error,
+    required this.onRefresh,
+    required this.onManage,
     required this.onAddDevice,
     required this.onBack,
   });
 
-  final bool paired;
+  final List<DeviceItem> devices;
+  final bool loading;
+  final String? error;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onManage;
   final VoidCallback onAddDevice;
   final VoidCallback onBack;
 
@@ -67,46 +78,120 @@ class SettingsDevicesScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: context.colors.blueSurface,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: context.colors.cardBackground,
-                    borderRadius: BorderRadius.circular(12),
+          if (loading)
+            const Center(child: CircularProgressIndicator())
+          else if (devices.isEmpty)
+            Container(
+              padding: EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: context.colors.blueSurface,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.phonelink_erase, size: 20, color: context.colors.textSecondary),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'No devices linked yet. Add a child device to start monitoring.',
+                      style: TextStyle(fontSize: 13, height: 1.5, color: context.colors.textSecondary),
+                    ),
                   ),
-                  child: Icon(Icons.smartphone, color: AppColors.primaryBlueLight, size: 20),
+                ],
+              ),
+            )
+          else
+            for (final device in devices) ...[
+              Container(
+                padding: EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: context.colors.blueSurface,
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Alex\u2019s iPhone',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: context.colors.cardBackground,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      SizedBox(height: 4),
-                      Text(
-                        paired ? 'Connected \u00b7 Synced just now' : 'Not connected',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: paired ? AppColors.successGreen : context.colors.textSecondary,
-                        ),
+                      child: Icon(Icons.smartphone, color: AppColors.primaryBlueLight, size: 20),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            device.name,
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            '${device.platformLabel} · ${device.isOnline ? 'Connected' : (device.lastSeenLabel)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: device.isOnline ? AppColors.successGreen : context.colors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Icon(
+                      device.isOnline ? Icons.check_circle : Icons.cloud_off,
+                      size: 18,
+                      color: device.isOnline ? AppColors.successGreen : context.colors.textFaint,
+                    ),
+                  ],
                 ),
-                Icon(Icons.check_circle, size: 18, color: AppColors.successGreen),
-              ],
+              ),
+              SizedBox(height: 10),
+            ],
+          if (error != null) ...[
+            SizedBox(height: 4),
+            Container(
+              padding: EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: context.colors.paleRedSurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                error!,
+                style: TextStyle(fontSize: 12, color: AppColors.dangerRedLight),
+              ),
             ),
+          ],
+          SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onRefresh,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryBlue,
+                    padding: EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: Icon(Icons.refresh, size: 17),
+                  label: Text('Refresh', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onManage,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryBlue,
+                    padding: EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: Icon(Icons.tune, size: 17),
+                  label: Text('Manage', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
           ),
           SizedBox(height: 16),
           ElevatedButton.icon(
@@ -177,17 +262,71 @@ class SettingsToggleRow extends StatelessWidget {
 }
 
 class NotificationSettingsScreen extends StatefulWidget {
-  NotificationSettingsScreen({super.key, required this.onBack});
+  const NotificationSettingsScreen({
+    super.key,
+    required this.onBack,
+    required this.pushEnabled,
+    required this.emailSummariesEnabled,
+    required this.emailSummaryFrequency,
+    required this.onChange,
+  });
 
   final VoidCallback onBack;
+  final bool pushEnabled;
+  final bool emailSummariesEnabled;
+  final String emailSummaryFrequency;
+
+  /// Persists all three choices to the parent's account.
+  final Future<void> Function({
+    required bool push,
+    required bool summary,
+    required String frequency,
+  }) onChange;
 
   @override
-  State<NotificationSettingsScreen> createState() => _NotificationSettingsScreenState();
+  State<NotificationSettingsScreen> createState() =>
+      _NotificationSettingsScreenState();
 }
 
 class _NotificationSettingsScreenState extends State<NotificationSettingsScreen> {
-  bool _push = true;
-  bool _summary = true;
+  late bool _push = widget.pushEnabled;
+  late bool _summary = widget.emailSummariesEnabled;
+  late String _frequency = widget.emailSummaryFrequency;
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _update({
+    required bool push,
+    required bool summary,
+    String? frequency,
+  }) async {
+    if (_saving) return;
+    final nextFrequency = frequency ?? _frequency;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onChange(
+        push: push,
+        summary: summary,
+        frequency: nextFrequency,
+      );
+      if (!mounted) return;
+      setState(() {
+        _push = push;
+        _summary = summary;
+        _frequency = nextFrequency;
+        _saving = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Could not save your notification settings.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -196,21 +335,54 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
       onBack: widget.onBack,
       child: Column(
         children: [
+          if (_error != null) ...[
+            ErrorBanner(message: _error!),
+            SizedBox(height: 12),
+          ],
           Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: SettingsToggleRow(
               title: 'Push notifications',
               detail: 'Real-time alerts for concerning activity',
               value: _push,
-              onChanged: () => setState(() => _push = !_push),
+              onChanged: () => _update(push: !_push, summary: _summary),
             ),
           ),
           SettingsToggleRow(
             title: 'Email summaries',
-            detail: 'Weekly wrap-ups of digital wellbeing',
+            detail: 'A digest of recent activity and alerts',
             value: _summary,
-            onChanged: () => setState(() => _summary = !_summary),
+            onChanged: () => _update(push: _push, summary: !_summary),
           ),
+          if (_summary) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Summary frequency',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: context.colors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final option in ['daily', 'weekly'])
+                  ChoiceChip(
+                    label: Text(option == 'daily' ? 'Daily' : 'Weekly'),
+                    selected: _frequency == option,
+                    onSelected: _saving
+                        ? null
+                        : (_) => _update(
+                              push: _push,
+                              summary: _summary,
+                              frequency: option,
+                            ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -218,17 +390,104 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
 }
 
 class PrivacySettingsScreen extends StatefulWidget {
-  PrivacySettingsScreen({super.key, required this.onBack});
+  const PrivacySettingsScreen({
+    super.key,
+    required this.onBack,
+    required this.paused,
+    required this.canPause,
+    required this.onToggleMonitoring,
+    required this.onDeleteAccount,
+  });
 
   final VoidCallback onBack;
+  final bool paused;
+  final bool canPause;
+
+  /// Applies the new state to every active device in the family.
+  final Future<void> Function(bool enabled) onToggleMonitoring;
+
+  /// Deletes the account after the parent confirms their password.
+  final Future<void> Function(String password) onDeleteAccount;
 
   @override
   State<PrivacySettingsScreen> createState() => _PrivacySettingsScreenState();
 }
 
 class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
-  bool _paused = false;
+  late bool _paused = widget.paused;
+  bool _busy = false;
   bool _confirmDelete = false;
+  String? _error;
+  final _passwordController = TextEditingController();
+
+  @override
+  void didUpdateWidget(covariant PrivacySettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_busy && oldWidget.paused != widget.paused) {
+      setState(() => _paused = widget.paused);
+    }
+  }
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleMonitoring() async {
+    final enabled = !_paused;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onToggleMonitoring(enabled);
+      if (!mounted) return;
+      setState(() {
+        _paused = !enabled;
+        _busy = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Could not update monitoring. Try again.';
+      });
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final password = _passwordController.text;
+    if (password.isEmpty) {
+      setState(() => _error = 'Enter your password to confirm deletion.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.onDeleteAccount(password);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Could not delete the account. Try again.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -238,6 +497,10 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_error != null) ...[
+            ErrorBanner(message: _error!),
+            SizedBox(height: 12),
+          ],
           Container(
             padding: EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -254,21 +517,33 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Temporarily stop monitoring all paired devices.',
+                  'Temporarily stop monitoring all paired devices. Resume at any time.',
                   style: TextStyle(fontSize: 12, height: 1.6, color: context.colors.textSecondary),
                 ),
+                if (!widget.canPause) ...[
+                  SizedBox(height: 8),
+                  Text(
+                    'Pair a device first.',
+                    style: TextStyle(fontSize: 11, color: context.colors.textFaint),
+                  ),
+                ],
                 SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: () => setState(() => _paused = !_paused),
+                  onPressed: _busy || !widget.canPause ? null : _toggleMonitoring,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _paused ? context.colors.softGreenSurface : context.colors.buttonGrey,
+                    disabledBackgroundColor: context.colors.blueDisabled,
                     foregroundColor: _paused ? AppColors.successGreen : AppColors.primaryBlue,
                     padding: EdgeInsets.symmetric(vertical: 12),
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   child: Text(
-                    _paused ? 'Monitoring paused' : 'Pause monitoring',
+                    _busy
+                        ? 'Updating...'
+                        : _paused
+                            ? 'Resume monitoring'
+                            : 'Pause monitoring',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -296,12 +571,20 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                   style: TextStyle(fontSize: 12, height: 1.6, color: context.colors.textSecondary),
                 ),
                 SizedBox(height: 16),
-                if (_confirmDelete)
+                if (_confirmDelete) ...[
+                  GLField(
+                    label: 'Confirm with password',
+                    icon: Icons.lock_outline,
+                    placeholder: 'Your account password',
+                    obscure: true,
+                    controller: _passwordController,
+                  ),
+                  SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () => setState(() => _confirmDelete = false),
+                          onPressed: _busy ? null : () => setState(() => _confirmDelete = false),
                           style: OutlinedButton.styleFrom(
                             backgroundColor: context.colors.cardBackground,
                             foregroundColor: context.colors.textSecondary,
@@ -315,9 +598,10 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                       SizedBox(width: 8),
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: () {},
+                          onPressed: _busy ? null : _deleteAccount,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.dangerRedLight,
+                            disabledBackgroundColor: context.colors.blueDisabled,
                             foregroundColor: Colors.white,
                             padding: EdgeInsets.symmetric(vertical: 10),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -327,8 +611,8 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                         ),
                       ),
                     ],
-                  )
-                else
+                  ),
+                ] else
                   ElevatedButton(
                     onPressed: () => setState(() => _confirmDelete = true),
                     style: ElevatedButton.styleFrom(

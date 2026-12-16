@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme.dart';
+
 /// Full-screen warning shown to the child when a frame is classified unsafe.
 class UnsafeWarningDialog extends StatelessWidget {
   const UnsafeWarningDialog({super.key, required this.score});
@@ -10,7 +12,7 @@ class UnsafeWarningDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Dialog.fullscreen(
-      backgroundColor: const Color(0xFFB91C1C),
+      backgroundColor: AppColors.dangerRed,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(28),
@@ -45,7 +47,7 @@ class UnsafeWarningDialog extends StatelessWidget {
               FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFFB91C1C),
+                  foregroundColor: AppColors.dangerRed,
                   minimumSize: const Size.fromHeight(52),
                 ),
                 onPressed: () => Navigator.of(context).pop(),
