@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('unsafe warning shows the safety message and confidence',
-      (WidgetTester tester) async {
+  testWidgets('unsafe warning shows the safety message and confidence', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       const MaterialApp(home: UnsafeWarningDialog(score: 0.9)),
     );
@@ -15,16 +16,28 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'I understand'), findsOneWidget);
   });
 
-  testWidgets('child settings tiles open informational dialogs',
-      (WidgetTester tester) async {
+  testWidgets('settings screen opens its notification information dialog', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
-      MaterialApp(home: ChildSettingsScreen(onBack: () {})),
+      MaterialApp(
+        home: Scaffold(body: SettingsScreen(onBack: () {})),
+      ),
     );
 
+    expect(find.text('My profile'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Notifications'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Notifications'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Your parent controls which alerts'), findsOneWidget);
+    expect(
+      find.textContaining('Your parent controls which alerts'),
+      findsOneWidget,
+    );
     expect(find.widgetWithText(TextButton, 'Got it'), findsOneWidget);
   });
 }

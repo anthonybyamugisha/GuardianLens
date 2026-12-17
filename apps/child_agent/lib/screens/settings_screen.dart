@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
-import 'profile_screen.dart';
 
 import '../data/mock_data.dart';
 import '../models/faq.dart';
@@ -296,22 +295,6 @@ class SettingsScreen extends StatelessWidget {
           padding: EdgeInsets.zero,
           child: Column(
             children: [
-              _SettingAction(
-                icon: Icons.person_outline,
-                title: 'My profile',
-                subtitle: 'View your child profile',
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (profileContext) => ChildProfileScreen(
-                        onBack: () => Navigator.of(profileContext).pop(),
-                        onSettings: () => Navigator.of(profileContext).pop(),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const Divider(height: 1),
               _SettingAction(
                 icon: Icons.notifications_outlined,
                 title: 'Notifications',
@@ -641,88 +624,6 @@ class _SettingAction extends StatelessWidget {
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right, color: Color(0xFFB8B4C5)),
-    );
-  }
-}
-
-class ChildSettingsScreen extends StatelessWidget {
-  const ChildSettingsScreen({super.key, required this.onBack});
-
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        leading: IconButton(
-          onPressed: onBack,
-          icon: const Icon(Icons.arrow_back),
-        ),
-      ),
-      body: ListView(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: const Text('My profile'),
-            subtitle: const Text('View your child profile'),
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (profileContext) => ChildProfileScreen(
-                    onBack: () => Navigator.of(profileContext).pop(),
-                    onSettings: () => Navigator.of(profileContext).pop(),
-                  ),
-                ),
-              );
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Notifications'),
-            subtitle: const Text('Manage safety notifications'),
-            onTap: () => SettingsScreen._showInfo(
-              context,
-              title: 'Notifications',
-              message:
-                  'Your parent controls which alerts are enabled. '
-                  'When something is flagged, you will see a warning on this '
-                  'device right away.',
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.dark_mode_outlined),
-            title: const Text('Appearance'),
-            subtitle: const Text('Light or dark theme'),
-            onTap: () => SettingsScreen._showAppearanceDialog(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.security_outlined),
-            title: const Text('Safety & Privacy'),
-            subtitle: const Text('Learn how GuardianLens protects you'),
-            onTap: () => SettingsScreen._showInfo(
-              context,
-              title: 'Safety & Privacy',
-              message:
-                  'Frames are classified on this device. Only frames '
-                  'found to be unsafe are sent to your parent — never audio '
-                  'or continuous video.',
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('About GuardianLens'),
-            subtitle: const Text('Version 1.0.0'),
-            onTap: () => SettingsScreen._showInfo(
-              context,
-              title: 'About GuardianLens',
-              message:
-                  'GuardianLens 1.0.0. On-device moderation with '
-                  'parent oversight, built to keep your device safer.',
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

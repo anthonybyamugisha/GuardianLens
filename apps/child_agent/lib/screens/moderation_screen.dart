@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../config/api_config.dart';
 import '../config/moderation_config.dart';
 import '../models/monitoring_rule.dart';
 import '../services/api_client.dart';
@@ -15,7 +17,6 @@ import '../services/monitor_controller.dart';
 import '../services/rule_cache.dart';
 import '../theme.dart';
 import '../widgets/unsafe_warning.dart';
-import 'settings_screen.dart';
 
 /// Status + control screen for the on-device moderator.
 ///
@@ -68,6 +69,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
 
   String? _error;
   bool _monitoring = false;
+  bool _accessibilityEnabled = false;
+  bool _userStopped = false;
   ModerationResult? _lastResult;
   Uint8List? _lastFrame;
   int _warnings = 0;
@@ -106,6 +109,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
         _classifier = classifier;
         _controller = controller;
       });
+      await _refreshNativeStatus();
+      if (!mounted) return;
       await _syncRule(controller);
       if (!mounted) return;
       // Parent changes should reach the child without a restart.
@@ -167,7 +172,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
         } on ApiException catch (error) {
           if (!mounted) return;
           setState(() {
-            _ruleError = 'Settings applied, but not confirmed: ${error.message}';
+            _ruleError =
+                'Settings applied, but not confirmed: ${error.message}';
           });
         }
       }
@@ -247,6 +253,32 @@ class _ModerationScreenState extends State<ModerationScreen> {
       setState(() => _monitoring = false);
       _lastControlTick = null;
     }
+    await _configureNative(rule);
+  }
+
+  /// Gives the native service everything it needs to keep working after this
+  /// Flutter screen is closed. No screenshot or text is ever handed to it.
+  Future<void> _configureNative(MonitoringRule rule) async {
+    await _controller?.screenCapture.configureMonitor(
+      baseUrl: ApiConfig.baseUrl,
+      credential: widget.session.credential,
+      ruleJson: jsonEncode(rule.toJson()),
+      enabled: !_userStopped,
+    );
+  }
+
+  Future<void> _refreshNativeStatus() async {
+    final capture = _controller?.screenCapture;
+    if (capture == null) return;
+    final enabled = await capture.isAccessibilityEnabled();
+    final monitorEnabled = await capture.isMonitorEnabled();
+    final running = await capture.isNativeMonitorRunning();
+    if (!mounted) return;
+    setState(() {
+      _accessibilityEnabled = enabled;
+      _userStopped = !monitorEnabled;
+      _monitoring = running;
+    });
   }
 
   /// Android can identify the foreground app when Usage access was granted.
@@ -263,10 +295,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
   }
 
   /// Counts sampled time since the previous check against the current rule.
-  Future<void> _recordControlTime({
-    String? package,
-    DateTime? now,
-  }) async {
+  Future<void> _recordControlTime({String? package, DateTime? now}) async {
     final rule = _rule;
     final previous = _lastControlTick;
     final current = now ?? DateTime.now();
@@ -320,8 +349,10 @@ class _ModerationScreenState extends State<ModerationScreen> {
       }
     } catch (_) {
       if (!mounted) return;
-      setState(() => _controlNote =
-          'Could not check your app schedule. Using the last saved settings.');
+      setState(
+        () => _controlNote =
+            'Could not check your app schedule. Using the last saved settings.',
+      );
     } finally {
       _enforcingControls = false;
     }
@@ -335,8 +366,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
     try {
       final result = await queue.flush(
         upload: widget.api.submitEventBody,
-        stopOnError: (error) =>
-            error is ApiException && error.isUnauthorized,
+        stopOnError: (error) => error is ApiException && error.isUnauthorized,
       );
       if (result.stopped) await _handleUnpaired();
       if (!mounted) return result;
@@ -352,7 +382,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
           _reportFailed = true;
           _reportNote = result.remaining > 0
               ? '${result.remaining} report(s) saved on this device. '
-                  'We’ll send them automatically.'
+                    'We’ll send them automatically.'
               : null;
         }
       });
@@ -368,7 +398,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
       setState(() {
         _pendingEvents = pending;
         _reportFailed = true;
-        _reportNote = 'Reports are saved on this device until the connection '
+        _reportNote =
+            'Reports are saved on this device until the connection '
             'is available again.';
       });
       return null;
@@ -386,6 +417,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
     await _appControlGate.clear();
     await widget.session.clear();
     widget.api.credential = null;
+    await _controller?.screenCapture.clearMonitorData();
     await _controller?.stop();
     if (!mounted) return;
     setState(() {
@@ -461,33 +493,60 @@ class _ModerationScreenState extends State<ModerationScreen> {
       );
       return;
     }
+
+    final capture = controller.screenCapture;
     if (_monitoring) {
       await _recordControlTime(package: await _foregroundPackage());
-      await controller.stop();
+      _userStopped = true;
+      await capture.setMonitorEnabled(false);
       if (!mounted) return;
       setState(() => _monitoring = false);
       _lastControlTick = null;
       return;
     }
-    if (_controlBlocked ||
-        (_rule != null && _rule!.appControls.isNotEmpty)) {
+
+    if (_controlBlocked || (_rule != null && _rule!.appControls.isNotEmpty)) {
       // A window can close between timer ticks; always re-check before start.
       await _enforceAppControls();
       if (!mounted) return;
       if (_controlBlocked) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_controlNote ?? 'Your parent set an app schedule.')),
+          SnackBar(
+            content: Text(_controlNote ?? 'Your parent set an app schedule.'),
+          ),
         );
         return;
       }
     }
-    final started = await controller.start();
-    if (!mounted) return;
-    setState(() => _monitoring = started);
-    _lastControlTick = started ? DateTime.now() : null;
-    if (!started) {
+
+    if (!_accessibilityEnabled) {
+      await capture.openAccessibilitySettings();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Screen-capture permission was denied.')),
+        const SnackBar(
+          content: Text(
+            'Turn on GuardianLens protection here. It will keep checking '
+            'selected apps even after you leave this app.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    _userStopped = false;
+    final rule = _rule ?? MonitoringRule.defaults;
+    await _configureNative(rule);
+    await capture.setMonitorEnabled(true);
+    await _refreshNativeStatus();
+    if (!mounted) return;
+    _lastControlTick = DateTime.now();
+    if (!_monitoring) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Protection will start when Android reconnects the service.',
+          ),
+        ),
       );
     }
   }
@@ -505,154 +564,154 @@ class _ModerationScreenState extends State<ModerationScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
           children: [
-            Row(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'GuardianLens',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: colors.textFaint,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Protection',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                    ],
+                Text(
+                  'GuardianLens',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.textFaint,
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Settings',
-                  icon: const Icon(Icons.settings_outlined),
-                  color: colors.textSecondary,
-                  onPressed: () {
-                    final navigator = Navigator.of(context);
-                    navigator.push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ChildSettingsScreen(
-                          onBack: () => navigator.pop(),
-                        ),
-                      ),
-                    );
-                  },
+                const SizedBox(height: 4),
+                Text(
+                  'Protection',
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
               ],
             ),
             const SizedBox(height: 24),
-          _StatusCard(
-            ready: ready,
-            monitoring: _monitoring,
-            paused: paused,
-            error: _error,
-            labels: _classifier?.labels ?? const [],
-          ),
-          const SizedBox(height: 16),
-          _ConnectionCard(
-            session: widget.session,
-            rule: rule,
-            syncing: _syncingRule,
-            error: _ruleError,
-            pendingEvents: _pendingEvents,
-            usingCachedRule: _usingCachedRule,
-            onRefresh: _syncingRule ? null : () => _syncRule(),
-          ),
-          if (_ruleError != null || _pendingEvents > 0) ...[
-            const SizedBox(height: 12),
-            _OfflineBanner(
-              message: _ruleError ?? 'Connection restored — sending reports.',
-              pending: _pendingEvents,
-              onRetry: () {
-                if (!_syncingRule) unawaited(_syncRule());
-                unawaited(_flushEvents());
-              },
+            _StatusCard(
+              ready: ready,
+              monitoring: _monitoring,
+              paused: paused,
+              error: _error,
+              labels: _classifier?.labels ?? const [],
             ),
-          ],
-          const SizedBox(height: 16),
-          _ConfigCard(
-            threshold: _controller?.threshold ?? ModerationConfig.unsafeThreshold,
-            interval:
-                _controller?.sampleInterval ?? ModerationConfig.sampleInterval,
-            sensitivity: rule?.sensitivityLabel,
-          ),
-          if (rule != null && rule.appControls.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _AppControlsCard(
-              explanations: rule.controlExplanations,
-              status: _controlNote,
-              blocked: _controlBlocked,
-              onUsageAccess: () => unawaited(_controller?.openUsageAccess()),
+            const SizedBox(height: 16),
+            _ConnectionCard(
+              session: widget.session,
+              rule: rule,
+              syncing: _syncingRule,
+              error: _ruleError,
+              pendingEvents: _pendingEvents,
+              usingCachedRule: _usingCachedRule,
+              onRefresh: _syncingRule ? null : () => _syncRule(),
             ),
-          ],
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: ready && !paused && !_controlBlocked
-                ? _toggleMonitoring
-                : null,
-            icon: Icon(
-              paused || _controlBlocked
-                  ? Icons.pause_circle_outline
-                  : _monitoring
-                      ? Icons.stop
-                      : Icons.play_arrow,
+            if (_ruleError != null || _pendingEvents > 0) ...[
+              const SizedBox(height: 12),
+              _OfflineBanner(
+                message: _ruleError ?? 'Connection restored — sending reports.',
+                pending: _pendingEvents,
+                onRetry: () {
+                  if (!_syncingRule) unawaited(_syncRule());
+                  unawaited(_flushEvents());
+                },
+              ),
+            ],
+            const SizedBox(height: 16),
+            _ConfigCard(
+              threshold:
+                  _controller?.threshold ?? ModerationConfig.unsafeThreshold,
+              interval:
+                  _controller?.sampleInterval ??
+                  ModerationConfig.sampleInterval,
+              sensitivity: rule?.sensitivityLabel,
             ),
-            label: Text(
-              paused
-                  ? 'Paused by parent'
-                  : _controlBlocked
-                      ? 'Paused by schedule'
-                      : _monitoring
-                          ? 'Stop protection'
-                          : 'Start protection',
-            ),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () => showUnsafeWarning(context, score: 0.93),
-            icon: const Icon(Icons.warning_amber_rounded),
-            label: const Text('Preview warning'),
-          ),
-          if (_lastFrame != null) ...[
+            if (rule != null && rule.appControls.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _AppControlsCard(
+                explanations: rule.controlExplanations,
+                status: _controlNote,
+                blocked: _controlBlocked,
+                onUsageAccess: () => unawaited(_controller?.openUsageAccess()),
+              ),
+            ],
             const SizedBox(height: 20),
-            const Text('Last sampled frame',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.memory(_lastFrame!, height: 180, fit: BoxFit.contain),
-            ),
-          ],
-          const SizedBox(height: 20),
-          if (_lastResult != null) _ResultCard(result: _lastResult!),
-          if (_warnings > 0) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Warnings shown: $_warnings',
-              style: TextStyle(color: AppColors.dangerRedLight),
-            ),
-          ],
-          if (_reported > 0) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Reports sent: $_reported',
-              style: TextStyle(color: AppColors.successGreen),
-            ),
-          ],
-          if (_reportNote != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              _reportNote!,
-              style: TextStyle(
-                fontSize: 12,
-                color: _reportFailed ? AppColors.warningOrange : AppColors.successGreen,
+            FilledButton.icon(
+              onPressed: ready && !paused && !_controlBlocked
+                  ? _toggleMonitoring
+                  : null,
+              icon: Icon(
+                paused || _controlBlocked
+                    ? Icons.pause_circle_outline
+                    : _monitoring
+                    ? Icons.stop
+                    : Icons.play_arrow,
+              ),
+              label: Text(
+                paused
+                    ? 'Paused by parent'
+                    : _controlBlocked
+                    ? 'Paused by schedule'
+                    : _monitoring
+                    ? 'Stop protection'
+                    : _accessibilityEnabled
+                    ? 'Start protection'
+                    : 'Enable background protection',
               ),
             ),
-          ],
+            if (!_accessibilityEnabled && !paused) ...[
+              const SizedBox(height: 10),
+              Text(
+                'One-time setup: allow GuardianLens in Android Accessibility '
+                'settings so protection continues outside this app.',
+                style: TextStyle(fontSize: 12, color: colors.textSecondary),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => showUnsafeWarning(context, score: 0.93),
+              icon: const Icon(Icons.warning_amber_rounded),
+              label: const Text('Preview warning'),
+            ),
+            if (_lastFrame != null) ...[
+              const SizedBox(height: 20),
+              const Text(
+                'Last sampled frame',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(
+                  _lastFrame!,
+                  height: 180,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            if (_lastResult != null) _ResultCard(result: _lastResult!),
+            if (_warnings > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Warnings shown: $_warnings',
+                style: TextStyle(color: AppColors.dangerRedLight),
+              ),
+            ],
+            if (_reported > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Reports sent: $_reported',
+                style: TextStyle(color: AppColors.successGreen),
+              ),
+            ],
+            if (_reportNote != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _reportNote!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _reportFailed
+                      ? AppColors.warningOrange
+                      : AppColors.successGreen,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -760,17 +819,14 @@ class _ConnectionCard extends StatelessWidget {
               rule == null
                   ? 'Fetching your parent’s settings…'
                   : 'Sensitivity: ${rule.sensitivityLabel} · '
-                      'Sampling every ${rule.sampleInterval.inSeconds}s',
+                        'Sampling every ${rule.sampleInterval.inSeconds}s',
               style: TextStyle(fontSize: 12, color: colors.textSecondary),
             ),
             if (rule != null && rule.isPaused) ...[
               const SizedBox(height: 6),
               Text(
                 'Monitoring paused by your parent.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.warningOrange,
-                ),
+                style: TextStyle(fontSize: 12, color: AppColors.warningOrange),
               ),
             ],
             const SizedBox(height: 6),
@@ -791,8 +847,8 @@ class _ConnectionCard extends StatelessWidget {
                     rule == null
                         ? 'Not synced yet'
                         : usingCachedRule
-                            ? 'Rule v${rule.version} saved on this device'
-                            : 'Rule v${rule.version} ${synced ? 'applied' : 'pending'}',
+                        ? 'Rule v${rule.version} saved on this device'
+                        : 'Rule v${rule.version} ${synced ? 'applied' : 'pending'}',
                     style: TextStyle(
                       fontSize: 11,
                       color: synced
@@ -817,10 +873,7 @@ class _ConnectionCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 error!,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.warningOrange,
-                ),
+                style: TextStyle(fontSize: 12, color: AppColors.warningOrange),
               ),
             ],
           ],
@@ -1071,8 +1124,10 @@ class _ConfigCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text('Input size: '
-                '${ModerationConfig.imageSize}×${ModerationConfig.imageSize}'),
+            Text(
+              'Input size: '
+              '${ModerationConfig.imageSize}×${ModerationConfig.imageSize}',
+            ),
             Text('Sensitivity: ${sensitivity ?? "Balanced"}'),
             Text('Threshold: ${threshold.toStringAsFixed(2)}'),
             Text('Sample interval: ${interval.inSeconds}s'),
