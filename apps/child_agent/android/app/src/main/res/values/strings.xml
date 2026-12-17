@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">GuardianLens protection</string>
+    <string name="accessibility_service_description">Checks only the apps your parent selected for unsafe on-screen content. No screenshots or text are stored; only a short safety result is sent to your parent.</string>
+</resources>

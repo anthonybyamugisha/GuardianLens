@@ -19,9 +19,10 @@ android {
         applicationId = "com.guardianlens.child_agent"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        // MediaProjection foreground service (type mediaProjection) and the
-        // notification-channel APIs require API 29 (Android 10).
-        minSdk = 29
+        // AccessibilityService.takeScreenshot() requires API 30 (Android 11).
+        // The physical test devices run Android 15, so this is the minimum
+        // version that can run the native background monitor.
+        minSdk = 30
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -44,6 +45,14 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // tflite_flutter 0.12.1 ships LiteRT 1.4.0 through an `implementation`
+    // dependency, so its Interpreter class is unavailable to app Kotlin code.
+    // Declare the runtime explicitly without adding the legacy namespace that
+    // conflicts with LiteRT. The native monitor uses the same model/runtime.
+    implementation("com.google.ai.edge.litert:litert:1.4.0")
 }
 
 flutter {
