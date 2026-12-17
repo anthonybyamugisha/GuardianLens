@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -72,8 +71,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
   bool _monitoring = false;
   bool _accessibilityEnabled = false;
   bool _userStopped = false;
-  ModerationResult? _lastResult;
-  Uint8List? _lastFrame;
   int _warnings = 0;
   int _reported = 0;
   String? _reportNote;
@@ -99,7 +96,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
     try {
       final classifier = await ModeratorClassifier.load();
       final controller = MonitorController(classifier: classifier)
-        ..onResult = _handleResult
         ..onWarning = _handleWarning
         ..onError = _handleError;
       if (!mounted) {
@@ -429,14 +425,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
     widget.onUnpaired();
   }
 
-  void _handleResult(ModerationResult result, Uint8List frame) {
-    if (!mounted) return;
-    setState(() {
-      _lastResult = result;
-      _lastFrame = frame;
-    });
-  }
-
   void _handleWarning(ModerationResult result) {
     if (!mounted) return;
     setState(() => _warnings++);
@@ -636,30 +624,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
                 textAlign: TextAlign.center,
               ),
             ],
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => showWarningOverlay(context),
-              icon: const Icon(Icons.warning_amber_rounded),
-              label: const Text('Preview warning'),
-            ),
-            if (_lastFrame != null) ...[
-              const SizedBox(height: 20),
-              const Text(
-                'Last sampled frame',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(
-                  _lastFrame!,
-                  height: 180,
-                  fit: BoxFit.contain,
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            if (_lastResult != null) _ResultCard(result: _lastResult!),
             if (_warnings > 0) ...[
               const SizedBox(height: 8),
               Text(
@@ -695,28 +659,22 @@ class _ModerationScreenState extends State<ModerationScreen> {
 
 /// Shared panel styling so child screens use the same cards as the parent app.
 class _Panel extends StatelessWidget {
-  const _Panel({
-    required this.child,
-    this.color,
-    this.padding = const EdgeInsets.all(18),
-  });
+  const _Panel({required this.child, this.padding = const EdgeInsets.all(18)});
 
   final Widget child;
-  final Color? color;
   final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final tinted = color != null;
 
     return Container(
       width: double.infinity,
       padding: padding,
       decoration: BoxDecoration(
-        color: color ?? colors.cardBackground,
+        color: colors.cardBackground,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: tinted ? null : const [AppShadows.form],
+        boxShadow: const [AppShadows.form],
       ),
       child: child,
     );
@@ -1123,41 +1081,6 @@ class _ConfigCard extends StatelessWidget {
             Text('Sensitivity: ${sensitivity ?? "Balanced"}'),
             Text('Threshold: ${threshold.toStringAsFixed(2)}'),
             Text('Sample interval: ${interval.inSeconds}s'),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ResultCard extends StatelessWidget {
-  const _ResultCard({required this.result});
-
-  final ModerationResult result;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return _Panel(
-      padding: EdgeInsets.zero,
-      color: result.isUnsafe ? colors.paleRedSurface : colors.paleGreenSurface,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Last result: ${result.label}',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: colors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text('P(unsafe) = ${result.unsafeProbability.toStringAsFixed(3)}'),
-            Text('Inference: ${result.elapsed.inMilliseconds} ms'),
           ],
         ),
       ),
