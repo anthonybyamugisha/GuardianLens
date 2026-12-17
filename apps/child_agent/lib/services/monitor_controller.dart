@@ -52,9 +52,6 @@ class MonitorController {
   /// Package id of the app on screen, used to enforce per-app controls.
   Future<String?> foregroundPackage() => screenCapture.foregroundPackage();
 
-  /// Opens the system setting required to read the foreground package.
-  Future<void> openUsageAccess() => screenCapture.openUsageAccess();
-
   /// How often the screen is sampled while protection is active.
   Duration get sampleInterval => _sampleInterval;
 
@@ -123,4 +120,3 @@ class MonitorController {
     return DateTime.now().difference(last) >= ModerationConfig.warningCooldown;
   }
 }
-

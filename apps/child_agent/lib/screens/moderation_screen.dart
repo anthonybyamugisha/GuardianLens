@@ -486,11 +486,10 @@ class _ModerationScreenState extends State<ModerationScreen>
             const SizedBox(height: 16),
             if (rule != null && rule.appControls.isNotEmpty) ...[
               const SizedBox(height: 12),
-              _AppControlsCard(
+              _AppLimitsCard(
                 explanations: rule.controlExplanations,
                 status: _controlNote,
                 blocked: _controlBlocked,
-                onUsageAccess: () => unawaited(_controller?.openUsageAccess()),
               ),
             ],
             if (!_accessibilityEnabled && !paused) ...[
@@ -835,18 +834,16 @@ class _StatusSummaryCard extends StatelessWidget {
   }
 }
 
-class _AppControlsCard extends StatelessWidget {
-  const _AppControlsCard({
+class _AppLimitsCard extends StatelessWidget {
+  const _AppLimitsCard({
     required this.explanations,
     required this.status,
     required this.blocked,
-    required this.onUsageAccess,
   });
 
   final List<String> explanations;
   final String? status;
   final bool blocked;
-  final VoidCallback onUsageAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -914,14 +911,6 @@ class _AppControlsCard extends StatelessWidget {
                 ),
               ),
             ],
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: onUsageAccess,
-                icon: const Icon(Icons.tune_outlined, size: 15),
-                label: const Text('Allow usage access for exact app limits'),
-              ),
-            ),
           ],
         ),
       ),
