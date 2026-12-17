@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
@@ -32,8 +33,49 @@ class MainActivity : FlutterActivity() {
                     "capture" -> result.success(ScreenCaptureService.captureJpeg())
                     "isRunning" -> result.success(ScreenCaptureService.isRunning)
                     "foregroundPackage" -> result.success(foregroundPackage())
+                    "hasUsageAccess" -> result.success(hasUsageAccess())
                     "openUsageAccess" -> {
                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        result.success(true)
+                    }
+                    "configureMonitor" -> {
+                        val store = NativeMonitorStore(this)
+                        store.saveConfig(
+                            baseUrl = call.argument<String>("baseUrl") ?: "",
+                            credential = call.argument<String>("credential") ?: "",
+                            ruleJson = call.argument<String>("ruleJson") ?: "{}",
+                            enabled = call.argument<Boolean>("enabled") ?: false,
+                        )
+                        GuardianLensMonitorService.refreshFromUi()
+                        result.success(true)
+                    }
+                    "setMonitorEnabled" -> {
+                        NativeMonitorStore(this)
+                            .setEnabled(call.argument<Boolean>("enabled") ?: false)
+                        GuardianLensMonitorService.refreshFromUi()
+                        result.success(true)
+                    }
+                    "isMonitorEnabled" ->
+                        result.success(NativeMonitorStore(this).isEnabled())
+                    "isNativeMonitorRunning" -> {
+                        val activeConfig = NativeMonitorStore(this).loadConfig()
+                        result.success(
+                            GuardianLensMonitorService.isRunning &&
+                                (activeConfig?.enabled ?: false) &&
+                                (activeConfig?.monitoringEnabled ?: false)
+                        )
+                    }
+                    "nativePendingCount" ->
+                        result.success(NativeMonitorStore(this).pendingCount())
+                    "isAccessibilityEnabled" ->
+                        result.success(isAccessibilityEnabled())
+                    "openAccessibilitySettings" -> {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        result.success(true)
+                    }
+                    "clearMonitorData" -> {
+                        NativeMonitorStore(this).clearSessionData()
+                        GuardianLensMonitorService.refreshFromUi()
                         result.success(true)
                     }
                     "stop" -> {
@@ -76,6 +118,19 @@ class MainActivity : FlutterActivity() {
             now,
         ) ?: return null
         return recent.maxByOrNull { it.lastTimeUsed }?.packageName
+    }
+
+    private fun isAccessibilityEnabled(): Boolean {
+        val enabledServices =
+            Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ) ?: return false
+        val component = ComponentName(
+            this,
+            GuardianLensMonitorService::class.java,
+        ).flattenToString()
+        return enabledServices.split(':').contains(component)
     }
 
     private fun requestCapturePermission(result: MethodChannel.Result) {
