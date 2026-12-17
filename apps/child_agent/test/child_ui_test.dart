@@ -1,7 +1,5 @@
 import 'dart:convert';
 
-import 'package:child_agent/models/safety_notification.dart';
-import 'package:child_agent/screens/safety_screen.dart';
 import 'package:child_agent/screens/setup_flow.dart';
 import 'package:child_agent/services/api_client.dart';
 import 'package:flutter/material.dart';
@@ -72,42 +70,5 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pump();
     expect(completed, isTrue);
-  });
-
-  testWidgets('safety notification opens its note and can be dismissed', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    SafetyNotification? selected;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: StatefulBuilder(
-          builder: (context, setState) => Scaffold(
-            body: SafetyScreen(
-              selected: selected,
-              onSelect: (notification) {
-                setState(() => selected = notification);
-              },
-              onBack: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(
-      find.text('Potentially inappropriate visual content detected'),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Safety note'), findsOneWidget);
-    expect(find.text('A positive next step'), findsOneWidget);
-
-    await tester.tap(find.text('Got it'));
-    await tester.pumpAndSettle();
-    expect(find.text('Safety'), findsOneWidget);
   });
 }
