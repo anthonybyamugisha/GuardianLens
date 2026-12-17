@@ -16,7 +16,7 @@ import '../services/moderator.dart';
 import '../services/monitor_controller.dart';
 import '../services/rule_cache.dart';
 import '../theme.dart';
-import '../widgets/unsafe_warning.dart';
+import '../widgets/warning_overlay.dart';
 
 /// Status + control screen for the on-device moderator.
 ///
@@ -440,7 +440,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
     if (!mounted) return;
     setState(() => _warnings++);
     unawaited(_report(result));
-    showUnsafeWarning(context, score: result.unsafeProbability);
+    showWarningOverlay(context);
   }
 
   /// Persists one flagged frame first, then tries to send it. If the device is
@@ -664,7 +664,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
             ],
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: () => showUnsafeWarning(context, score: 0.93),
+              onPressed: () => showWarningOverlay(context),
               icon: const Icon(Icons.warning_amber_rounded),
               label: const Text('Preview warning'),
             ),

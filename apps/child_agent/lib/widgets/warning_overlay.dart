@@ -1,25 +1,38 @@
 import 'package:flutter/material.dart';
 
-/// A full-screen warning overlay shown when the on-device moderator detects
+import '../theme.dart';
+
+/// Full-screen warning shown when the on-device moderator detects
 /// potentially inappropriate content.
 ///
 /// Mirrors the `WarningOverlay` component from the reference `WarningOverlay.tsx`
-/// in the childapp-UI React repo.
+/// in the childapp-UI React repo, using the shared GuardianLens primary blue.
 class WarningOverlay extends StatelessWidget {
-  const WarningOverlay({super.key, required this.onDismiss});
+  const WarningOverlay({super.key, this.onDismiss});
 
-  final VoidCallback onDismiss;
+  /// Called when the child acknowledges the warning. Defaults to popping the
+  /// current dialog route when shown through [showWarningOverlay].
+  final VoidCallback? onDismiss;
+
+  void _dismiss(BuildContext context) {
+    final dismiss = onDismiss;
+    if (dismiss != null) {
+      dismiss();
+      return;
+    }
+    Navigator.of(context).maybePop();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: const Color(0xFF0757C9),
-      child: Center(
+    return Material(
+      color: AppColors.primaryBlue,
+      child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
+              const Spacer(),
               Container(
                 width: 64,
                 height: 64,
@@ -36,24 +49,24 @@ class WarningOverlay extends StatelessWidget {
               const SizedBox(height: 28),
               const Text(
                 "Let's take a moment",
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 24,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.04,
                 ),
-                textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
               Text(
-                'GuardianLens noticed something on screen that might not be right for you. '
-                "Don't worry — nothing was saved or shared.",
+                'GuardianLens noticed something on screen that might not be '
+                "right for you. Don't worry - nothing was saved or shared.",
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.8),
                   fontSize: 14,
                   height: 1.6,
                 ),
-                textAlign: TextAlign.center,
               ),
               const SizedBox(height: 20),
               Container(
@@ -76,8 +89,9 @@ class WarningOverlay extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Take a break and switch to something you enjoy, like a game or a video '
-                      'you know well. If anything felt uncomfortable, telling a parent always helps.',
+                      'Take a break and switch to something you enjoy, like a '
+                      'game or a video you know well. If anything felt '
+                      'uncomfortable, telling a parent always helps.',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.75),
                         fontSize: 11,
@@ -87,26 +101,22 @@ class WarningOverlay extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
               const Spacer(),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: onDismiss,
+                  onPressed: () => _dismiss(context),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF0757C9),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    foregroundColor: AppColors.primaryBlue,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   child: const Text(
                     'Got it',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -116,4 +126,13 @@ class WarningOverlay extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows the full-screen [WarningOverlay] and completes when it is dismissed.
+Future<void> showWarningOverlay(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const WarningOverlay(),
+  );
 }
