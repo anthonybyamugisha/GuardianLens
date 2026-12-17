@@ -18,11 +18,11 @@ import '../theme.dart';
 import '../widgets/child_screen_header.dart';
 import '../widgets/warning_overlay.dart';
 
-/// Status + control screen for the on-device moderator.
+/// Protection screen for the on-device moderator.
 ///
 /// Loads the bundled model, syncs the parent's monitoring rule, then samples
 /// the screen on a timer, classifies each new frame locally, warns the child
-/// and reports flagged frames to the GuardianLens backend.
+/// and reports flagged activity to the GuardianLens backend.
 class ModerationScreen extends StatefulWidget {
   const ModerationScreen({
     super.key,
@@ -417,7 +417,7 @@ class _ModerationScreenState extends State<ModerationScreen>
     showWarningOverlay(context);
   }
 
-  /// Persists one flagged frame first, then tries to send it. If the device is
+  /// Persists one flagged event first, then tries to send it. If the device is
   /// offline the queued event is retried automatically by [_flushEvents].
   Future<void> _report(ModerationResult result) async {
     try {

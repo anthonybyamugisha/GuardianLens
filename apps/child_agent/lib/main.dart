@@ -93,7 +93,7 @@ class _ChildAppRootState extends State<ChildAppRoot> {
   }
 }
 
-/// Child dashboard, safety history, settings, and linked-device protection.
+/// Child app shell with protection and settings tabs.
 class ChildAppShell extends StatefulWidget {
   const ChildAppShell({
     super.key,
