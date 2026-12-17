@@ -16,6 +16,7 @@ import '../services/moderator.dart';
 import '../services/monitor_controller.dart';
 import '../services/rule_cache.dart';
 import '../theme.dart';
+import '../widgets/child_screen_header.dart';
 import '../widgets/warning_overlay.dart';
 
 /// Status + control screen for the on-device moderator.
@@ -564,53 +565,26 @@ class _ModerationScreenState extends State<ModerationScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'GuardianLens',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: colors.textFaint,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Protection',
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-              ],
-            ),
+            const ChildScreenHeader(title: 'Protection'),
             const SizedBox(height: 24),
-            _StatusCard(
+            _StatusSummaryCard(
               ready: ready,
               monitoring: _monitoring,
               paused: paused,
               error: _error,
               labels: _classifier?.labels ?? const [],
-            ),
-            const SizedBox(height: 16),
-            _ConnectionCard(
               session: widget.session,
               rule: rule,
               syncing: _syncingRule,
-              error: _ruleError,
+              ruleError: _ruleError,
               pendingEvents: _pendingEvents,
               usingCachedRule: _usingCachedRule,
               onRefresh: _syncingRule ? null : () => _syncRule(),
+              onRetry: () {
+                if (!_syncingRule) unawaited(_syncRule());
+                unawaited(_flushEvents());
+              },
             ),
-            if (_ruleError != null || _pendingEvents > 0) ...[
-              const SizedBox(height: 12),
-              _OfflineBanner(
-                message: _ruleError ?? 'Connection restored — sending reports.',
-                pending: _pendingEvents,
-                onRetry: () {
-                  if (!_syncingRule) unawaited(_syncRule());
-                  unawaited(_flushEvents());
-                },
-              ),
-            ],
             const SizedBox(height: 16),
             _ConfigCard(
               threshold:
@@ -741,206 +715,29 @@ class _Panel extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: color ?? colors.cardBackground,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: tinted ? Colors.transparent : colors.borderSubtle,
-        ),
-        boxShadow: const [AppShadows.card],
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: tinted ? null : const [AppShadows.form],
       ),
       child: child,
     );
   }
 }
 
-class _ConnectionCard extends StatelessWidget {
-  const _ConnectionCard({
-    required this.session,
-    required this.rule,
-    required this.syncing,
-    required this.error,
-    required this.pendingEvents,
-    required this.usingCachedRule,
-    required this.onRefresh,
-  });
-
-  final DeviceSession session;
-  final MonitoringRule? rule;
-  final bool syncing;
-  final String? error;
-  final int pendingEvents;
-  final bool usingCachedRule;
-  final VoidCallback? onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final rule = this.rule;
-    final synced = rule != null && !rule.needsAcknowledgement;
-    final colors = context.colors;
-
-    return _Panel(
-      padding: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.phonelink_lock_outlined,
-                  size: 20,
-                  color: AppColors.primaryBlue,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    session.deviceName,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: colors.textPrimary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                TextButton(
-                  onPressed: onRefresh,
-                  child: syncing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Sync'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              rule == null
-                  ? 'Fetching your parent’s settings…'
-                  : 'Sensitivity: ${rule.sensitivityLabel} · '
-                        'Sampling every ${rule.sampleInterval.inSeconds}s',
-              style: TextStyle(fontSize: 12, color: colors.textSecondary),
-            ),
-            if (rule != null && rule.isPaused) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Monitoring paused by your parent.',
-                style: TextStyle(fontSize: 12, color: AppColors.warningOrange),
-              ),
-            ],
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Icon(
-                  synced
-                      ? Icons.check_circle_outline
-                      : Icons.sync_problem_outlined,
-                  size: 14,
-                  color: synced
-                      ? AppColors.successGreen
-                      : AppColors.warningOrange,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    rule == null
-                        ? 'Not synced yet'
-                        : usingCachedRule
-                        ? 'Rule v${rule.version} saved on this device'
-                        : 'Rule v${rule.version} ${synced ? 'applied' : 'pending'}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: synced
-                          ? AppColors.successGreen
-                          : AppColors.warningOrange,
-                    ),
-                  ),
-                ),
-                if (pendingEvents > 0)
-                  Text(
-                    '$pendingEvents queued',
-                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
-                  ),
-                if (rule != null && rule.monitoredPackages.isNotEmpty)
-                  Text(
-                    '${rule.monitoredPackages.length} apps',
-                    style: TextStyle(fontSize: 11, color: colors.textSecondary),
-                  ),
-              ],
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                error!,
-                style: TextStyle(fontSize: 12, color: AppColors.warningOrange),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner({
-    required this.message,
-    required this.pending,
-    required this.onRetry,
-  });
-
-  final String message;
-  final int pending;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final detail = pending > 0
-        ? '$message $pending report${pending == 1 ? '' : 's'} waiting to sync.'
-        : message;
-    final colors = context.colors;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.softAmberBg,
-        border: Border.all(color: colors.calloutBorder),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.cloud_off_outlined,
-            size: 18,
-            color: AppColors.warningOrange,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              detail,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.4,
-                color: colors.textPrimary,
-              ),
-            ),
-          ),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({
+class _StatusSummaryCard extends StatelessWidget {
+  const _StatusSummaryCard({
     required this.ready,
     required this.monitoring,
     required this.paused,
-    this.error,
+    required this.error,
     required this.labels,
+    required this.session,
+    required this.rule,
+    required this.syncing,
+    required this.ruleError,
+    required this.pendingEvents,
+    required this.usingCachedRule,
+    required this.onRefresh,
+    required this.onRetry,
   });
 
   final bool ready;
@@ -948,53 +745,248 @@ class _StatusCard extends StatelessWidget {
   final bool paused;
   final String? error;
   final List<String> labels;
+  final DeviceSession session;
+  final MonitoringRule? rule;
+  final bool syncing;
+  final String? ruleError;
+  final int pendingEvents;
+  final bool usingCachedRule;
+  final VoidCallback? onRefresh;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    final IconData icon;
-    final Color color;
-    final String title;
-    final String subtitle;
-    if (error != null) {
-      icon = Icons.error_outline;
-      color = AppColors.dangerRed;
-      title = 'Something went wrong';
-      subtitle = error!;
-    } else if (paused) {
-      icon = Icons.pause_circle_outline;
-      color = AppColors.warningOrange;
-      title = 'Paused by parent';
-      subtitle = 'Monitoring is paused for this device';
-    } else if (monitoring) {
-      icon = Icons.shield;
-      color = AppColors.successGreen;
-      title = 'Protection active';
-      subtitle = 'Sampling the screen regularly';
-    } else if (ready) {
-      icon = Icons.verified_user_outlined;
-      color = AppColors.primaryBlue;
-      title = 'Ready';
-      subtitle = 'Classes: ${labels.join(", ")}';
-    } else {
-      icon = Icons.hourglass_top;
-      color = AppColors.warningOrange;
-      title = 'Starting up';
-      subtitle = 'Loading the on-device model…';
-    }
     final colors = context.colors;
+    final rule = this.rule;
+    final synced = rule != null && !rule.needsAcknowledgement;
+
+    final IconData statusIcon;
+    final Color statusColor;
+    final String statusTitle;
+    final String statusSubtitle;
+    if (error != null) {
+      statusIcon = Icons.error_outline;
+      statusColor = AppColors.dangerRed;
+      statusTitle = 'Something went wrong';
+      statusSubtitle = error!;
+    } else if (paused) {
+      statusIcon = Icons.pause_circle_outline;
+      statusColor = AppColors.warningOrange;
+      statusTitle = 'Paused by parent';
+      statusSubtitle = 'Monitoring is paused for this device';
+    } else if (monitoring) {
+      statusIcon = Icons.shield;
+      statusColor = AppColors.successGreen;
+      statusTitle = 'Protection active';
+      statusSubtitle = 'Sampling the screen regularly';
+    } else if (ready) {
+      statusIcon = Icons.verified_user_outlined;
+      statusColor = AppColors.primaryBlue;
+      statusTitle = 'Ready';
+      statusSubtitle = 'Classes: ${labels.join(", ")}';
+    } else {
+      statusIcon = Icons.hourglass_top;
+      statusColor = AppColors.warningOrange;
+      statusTitle = 'Starting up';
+      statusSubtitle = 'Loading the on-device model...';
+    }
+
+    final connectionText = rule == null
+        ? 'Fetching your parent\'s settings...'
+        : usingCachedRule
+        ? 'Rule v${rule.version} saved on this device'
+        : 'Rule v${rule.version} ${synced ? 'synced' : 'pending'}';
+    final metaParts = <String>[
+      if (rule != null) 'Sensitivity: ${rule.sensitivityLabel}',
+      if (rule != null) 'Sampling every ${rule.sampleInterval.inSeconds}s',
+      if (rule != null && rule.monitoredPackages.isNotEmpty)
+        '${rule.monitoredPackages.length} apps',
+      if (pendingEvents > 0) '$pendingEvents queued',
+    ];
+    final hasOfflineCallout = ruleError != null || pendingEvents > 0;
+    final pendingLabel =
+        '$pendingEvents report${pendingEvents == 1 ? '' : 's'} waiting to sync.';
+    final calloutMessage = ruleError == null
+        ? pendingLabel
+        : pendingEvents > 0
+        ? '$ruleError $pendingLabel'
+        : ruleError!;
 
     return _Panel(
-      padding: EdgeInsets.zero,
-      child: ListTile(
-        leading: Icon(icon, color: color, size: 36),
-        title: Text(
-          title,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            color: colors.textPrimary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(statusIcon, size: 22, color: statusColor),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      statusTitle,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      statusSubtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ),
-        subtitle: Text(subtitle),
+          const SizedBox(height: 16),
+          Divider(height: 1, color: colors.borderSubtle),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Icon(
+                Icons.phonelink_lock_outlined,
+                size: 16,
+                color: AppColors.primaryBlue,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  session.deviceName,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton(
+                onPressed: onRefresh,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: syncing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text(
+                        'Sync',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(
+                synced
+                    ? Icons.check_circle_outline
+                    : Icons.sync_problem_outlined,
+                size: 14,
+                color: synced
+                    ? AppColors.successGreen
+                    : AppColors.warningOrange,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  connectionText,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: synced
+                        ? AppColors.successGreen
+                        : AppColors.warningOrange,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (metaParts.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              metaParts.join(' ? '),
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.4,
+                color: colors.textSecondary,
+              ),
+            ),
+          ],
+          if (hasOfflineCallout) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.softAmberBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.calloutBorder),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.cloud_off_outlined,
+                    size: 16,
+                    color: AppColors.warningOrange,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      calloutMessage,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onRetry,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text(
+                      'Retry',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

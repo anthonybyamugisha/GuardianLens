@@ -4,13 +4,11 @@ import '../theme.dart';
 
 import '../data/mock_data.dart';
 import '../models/faq.dart';
-import '../widgets/brand_logo.dart';
+import '../widgets/child_screen_header.dart';
 import '../widgets/card_widget.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.onBack});
-
-  final VoidCallback onBack;
+  const SettingsScreen({super.key});
 
   static void _showInfo(
     BuildContext context, {
@@ -68,29 +66,7 @@ class SettingsScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
       children: [
-        Row(
-          children: [
-            Material(
-              color: const Color(0xFFF0EEF7),
-              shape: const CircleBorder(),
-              child: InkWell(
-                onTap: onBack,
-                customBorder: const CircleBorder(),
-                child: const SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: Icon(
-                    Icons.person_outline,
-                    size: 20,
-                    color: Color(0xFF777483),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(child: _SettingsTitle()),
-          ],
-        ),
+        const ChildScreenHeader(title: 'Settings'),
         const SizedBox(height: 20),
         const _SectionHeader(title: 'Profile'),
         const SizedBox(height: 10),
@@ -343,42 +319,6 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SettingsTitle extends StatelessWidget {
-  const _SettingsTitle();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            BrandLogo(),
-            SizedBox(width: 8),
-            Text(
-              'GuardianLens',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF8D8A99),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: 2),
-        Text(
-          'Settings',
-          style: TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.04,
           ),
         ),
       ],

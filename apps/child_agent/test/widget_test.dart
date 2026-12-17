@@ -40,9 +40,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: SettingsScreen(onBack: () {})),
-      ),
+      MaterialApp(home: const Scaffold(body: SettingsScreen())),
     );
 
     expect(find.text('My profile'), findsNothing);

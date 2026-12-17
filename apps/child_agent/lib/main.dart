@@ -122,7 +122,7 @@ class _ChildAppShellState extends State<ChildAppShell> {
           onUnpaired: widget.onUnpaired,
         );
       case 1:
-        return SettingsScreen(onBack: () => setState(() => _selectedIndex = 0));
+        return const SettingsScreen();
       default:
         return ModerationScreen(
           api: widget.api,
