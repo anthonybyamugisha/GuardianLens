@@ -8,13 +8,17 @@ class ApiConfig {
   /// address for a physical phone:
   ///
   ///   flutter run --dart-define=API_BASE_URL=http://192.168.1.20:8000
+  ///
+  /// By default the app talks to the production AWS backend (CloudFront HTTPS).
+  /// Pass `--dart-define=API_BASE_URL=http://10.0.2.2:8000` to use a local server.
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
+    defaultValue: 'https://d1u0od8csdmwjs.cloudfront.net',
   );
 
   static const String redeemPairingCodePath = '/api/pairing/redeem/';
   static const String deviceRulePath = '/api/device/rule/';
   static const String deviceRuleAckPath = '/api/device/rule/ack/';
+  static const String deviceHeartbeatPath = '/api/device/heartbeat/';
   static const String eventsPath = '/api/events/';
 }

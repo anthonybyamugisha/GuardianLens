@@ -8,29 +8,65 @@ import 'package:tflite_flutter/tflite_flutter.dart';
 import '../config/moderation_config.dart';
 
 /// Outcome of classifying a single frame.
+///
+/// A result may combine the visual model with the OCR text stage. When the text
+/// stage is not run, [textChecked] is false and the result is purely visual.
 class ModerationResult {
   const ModerationResult({
     required this.unsafeProbability,
     required this.isUnsafe,
     required this.label,
     required this.elapsed,
+    this.decisionReason = 'visual',
+    this.category = 'sexual',
+    this.textChecked = false,
+    this.textUnsafe = false,
+    this.textHitCount = 0,
+    this.textCategories = const <String>[],
+    this.ocrFailed = false,
+    this.textElapsed = Duration.zero,
   });
 
-  /// P(unsafe), in [0, 1].
+  /// P(unsafe) from the visual model, in [0, 1].
   final double unsafeProbability;
 
-  /// True when [unsafeProbability] meets the decision threshold.
+  /// True when either the visual or the text stage flags the frame.
   final bool isUnsafe;
 
   /// Human-readable label ("safe" or "unsafe").
   final String label;
 
-  /// Time spent in the model inference call.
+  /// Time spent in the visual model inference call.
   final Duration elapsed;
+
+  /// Why the frame was flagged: `visual`, `text` or `combined`.
+  final String decisionReason;
+
+  /// Reported event category: `sexual`, `violence`, `text` or `other`.
+  final String category;
+
+  /// True when the OCR/text stage actually ran for this frame.
+  final bool textChecked;
+
+  /// True when the text filter matched one or more listed terms.
+  final bool textUnsafe;
+
+  /// Number of distinct listed terms matched. Raw OCR text is never retained.
+  final int textHitCount;
+
+  /// Term-list categories that produced a match (for reporting only).
+  final List<String> textCategories;
+
+  /// True when OCR itself failed. This is "no text signal", not "safe".
+  final bool ocrFailed;
+
+  /// Time spent in OCR plus term matching.
+  final Duration textElapsed;
 
   @override
   String toString() =>
       'ModerationResult($label, p=${unsafeProbability.toStringAsFixed(3)}, '
+      'reason=$decisionReason, textHits=$textHitCount, '
       '${elapsed.inMilliseconds} ms)';
 }
 

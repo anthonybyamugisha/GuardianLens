@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "source": {
+    "name": "LDNOOBW — List of Dirty, Naughty, Obscene, and Otherwise Bad Words",
+    "url": "https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words",
+    "licence": "CC BY 4.0",
+    "note": "Starter subset only. Expand from the published source and record the retrieval date before evaluation. The list must not be authored or edited by the person who built the filter."
+  },
+  "categories": [
+    {
+      "name": "profanity",
+      "terms": [
+        "ass",
+        "bastard",
+        "bitch",
+        "crap",
+        "damn",
+        "dick",
+        "hell",
+        "piss",
+        "shit"
+      ]
+    },
+    {
+      "name": "sexual",
+      "terms": [
+        "boobs",
+        "nude",
+        "nudes",
+        "porn",
+        "porno",
+        "sex",
+        "xxx"
+      ]
+    },
+    {
+      "name": "violence",
+      "terms": [
+        "behead",
+        "gore",
+        "murder",
+        "slaughter"
+      ]
+    },
+    {
+      "name": "drugs",
+      "terms": [
+        "cocaine",
+        "heroin",
+        "meth"
+      ]
+    }
+  ]
+}
