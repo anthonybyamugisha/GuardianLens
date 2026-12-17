@@ -17,6 +17,8 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+import dj_database_url
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -33,10 +35,15 @@ except ImportError:  # python-dotenv is optional
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-lpdb3f&)czrytth)b&nrdizq@*q2mv+qxn2%yla4)%u0s($jx-'
+SECRET_KEY = os.environ.get(
+    "DJANGO_SECRET_KEY",
+    "django-insecure-lpdb3f&)czrytth)b&nrdizq@*q2mv+qxn2%yla4)%u0s($jx-",
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Local development sets DJANGO_DEBUG=1 in backend/.env; Elastic Beanstalk
+# sets DJANGO_DEBUG=0 (the default here).
+DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -52,6 +59,21 @@ if DEBUG:
             ALLOWED_HOSTS.append(sock.getsockname()[0])
     except OSError:
         pass
+elif not ALLOWED_HOSTS:
+    # Elastic Beanstalk's load balancer health checks use the instance's
+    # private IP as the Host header, which cannot be listed in advance.
+    # Set DJANGO_ALLOWED_HOSTS to your EB domain if you want it restricted.
+    ALLOWED_HOSTS = ["*"]
+
+# Needed for Django admin logins over the ELB-generated HTTPS hostname.
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "DJANGO_CSRF_TRUSTED_ORIGINS",
+        "https://*.elasticbeanstalk.com" if not DEBUG else "",
+    ).split(",")
+    if origin.strip()
+]
 
 
 # Application definition
@@ -78,6 +100,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -110,11 +133,14 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+# Locally this falls back to SQLite. On Elastic Beanstalk set DATABASE_URL to
+# the RDS PostgreSQL connection string (postgres://user:pass@host:5432/dbname).
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    "default": dj_database_url.config(
+        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        conn_max_age=600,
+        conn_health_checks=True,
+    )
 }
 
 
@@ -153,6 +179,23 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
+
+# The load balancer terminates TLS and forwards HTTP with X-Forwarded-Proto.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 
 # Email
@@ -189,6 +232,13 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "config.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 25,
 }
+
+# A paired device sends a heartbeat while background monitoring is active.
+# When a monitored device stops sending heartbeats for this long, the parent
+# gets a "Monitoring Stopped" alert the next time alerts are checked.
+MONITORING_HEARTBEAT_TIMEOUT_SECONDS = int(
+    os.environ.get("MONITORING_HEARTBEAT_TIMEOUT_SECONDS", "180")
+)
 
 # Development toggle: set DISABLE_AUTH=1 (e.g. in backend/.env) to bypass
 # authentication entirely while the team builds the core features. Every
