@@ -3,16 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import 'models/safety_notification.dart';
-import 'screens/home_screen.dart';
-import 'screens/protection_screen.dart';
-import 'screens/safety_screen.dart';
+import 'screens/moderation_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/setup_flow.dart';
 import 'services/api_client.dart';
 import 'services/device_session.dart';
 import 'theme.dart';
-import 'widgets/warning_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -97,7 +93,7 @@ class _ChildAppRootState extends State<ChildAppRoot> {
   }
 }
 
-/// Child dashboard, safety history, settings, and linked-device protection.
+/// Child app shell with protection and settings tabs.
 class ChildAppShell extends StatefulWidget {
   const ChildAppShell({
     super.key,
@@ -116,55 +112,22 @@ class ChildAppShell extends StatefulWidget {
 
 class _ChildAppShellState extends State<ChildAppShell> {
   int _selectedIndex = 0;
-  SafetyNotification? _selectedNotification;
-  bool _showWarning = false;
-
-  void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-      _selectedNotification = null;
-    });
-  }
-
-  void _triggerWarning() {
-    setState(() => _showWarning = true);
-  }
-
-  void _openNotification(SafetyNotification notification) {
-    setState(() {
-      _selectedIndex = 1;
-      _selectedNotification = notification;
-    });
-  }
 
   Widget _buildScreen() {
     switch (_selectedIndex) {
       case 0:
-        return HomeScreen(
-          onOpenSafety: () => _onItemTapped(1),
-          onOpenNotification: _openNotification,
-          onTriggerWarning: _triggerWarning,
-        );
-      case 1:
-        return SafetyScreen(
-          selected: _selectedNotification,
-          onSelect: (notification) =>
-              setState(() => _selectedNotification = notification),
-          onBack: () => _onItemTapped(0),
-        );
-      case 2:
-        return SettingsScreen(onBack: () => _onItemTapped(0));
-      case 3:
         return ModerationScreen(
           api: widget.api,
           session: widget.session,
           onUnpaired: widget.onUnpaired,
         );
+      case 1:
+        return const SettingsScreen();
       default:
-        return HomeScreen(
-          onOpenSafety: () => _onItemTapped(1),
-          onOpenNotification: _openNotification,
-          onTriggerWarning: _triggerWarning,
+        return ModerationScreen(
+          api: widget.api,
+          session: widget.session,
+          onUnpaired: widget.onUnpaired,
         );
     }
   }
@@ -199,65 +162,38 @@ class _ChildAppShellState extends State<ChildAppShell> {
                   ],
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
+                child: Column(
                   children: [
-                    Column(
-                      children: [
-                        Expanded(child: _buildScreen()),
-                        Container(
-                          decoration: const BoxDecoration(
-                            border: Border(
-                              top: BorderSide(color: Color(0xFFECEAF2)),
-                            ),
-                          ),
-                          child: SafeArea(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                12,
-                                16,
-                                16,
+                    Expanded(child: _buildScreen()),
+                    Container(
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFECEAF2)),
+                        ),
+                      ),
+                      child: SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _NavItem(
+                                label: 'Protection',
+                                icon: Icons.shield_moon_outlined,
+                                active: _selectedIndex == 0,
+                                onTap: () => setState(() => _selectedIndex = 0),
                               ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceAround,
-                                children: [
-                                  _NavItem(
-                                    label: 'Home',
-                                    icon: Icons.home,
-                                    active: _selectedIndex == 0,
-                                    onTap: () => _onItemTapped(0),
-                                  ),
-                                  _NavItem(
-                                    label: 'Safety',
-                                    icon: Icons.shield_outlined,
-                                    active: _selectedIndex == 1,
-                                    onTap: () => _onItemTapped(1),
-                                  ),
-                                  _NavItem(
-                                    label: 'Settings',
-                                    icon: Icons.settings,
-                                    active: _selectedIndex == 2,
-                                    onTap: () => _onItemTapped(2),
-                                  ),
-                                  _NavItem(
-                                    label: 'Protection',
-                                    icon: Icons.shield_moon_outlined,
-                                    active: _selectedIndex == 3,
-                                    onTap: () => _onItemTapped(3),
-                                  ),
-                                ],
+                              _NavItem(
+                                label: 'Settings',
+                                icon: Icons.settings,
+                                active: _selectedIndex == 1,
+                                onTap: () => setState(() => _selectedIndex = 1),
                               ),
-                            ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                    if (_showWarning)
-                      WarningOverlay(
-                        onDismiss: () => setState(() => _showWarning = false),
                       ),
+                    ),
                   ],
                 ),
               ),
