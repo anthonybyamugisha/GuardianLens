@@ -2,12 +2,12 @@
 
 Architecture: **Elastic Beanstalk (native Python 3.13 platform, no Docker)**
 + **RDS for PostgreSQL** + **CodePipeline / CodeBuild** for automatic deploys.
-Region: **us-east-1**. No custom domain: the app uses the Beanstalk HTTPS URL.
+Region: **eu-north-1**. No custom domain: the app uses the Beanstalk HTTPS URL.
 
 ```
 GitHub main ──► CodePipeline ──► CodeBuild ──► Elastic Beanstalk (EC2 + ALB) ──► RDS PostgreSQL
                                                   │
-                                                  └─ HTTPS: https://<env>.us-east-1.elasticbeanstalk.com
+                                                  └─ HTTPS: https://<env>.eu-north-1.elasticbeanstalk.com
 ```
 
 Files that make this work (already in the repo):
@@ -40,7 +40,7 @@ Files that make this work (already in the repo):
    - Availability Zone: no preference; Multi-AZ: **No**
 6. Additional configuration: backup retention 7 days (or 1 for dev).
 7. **Create database** (takes ~5 minutes).
-8. Copy the **Endpoint** (e.g. `guardianlens-db.xxxx.us-east-1.rds.amazonaws.com`).
+8. Copy the **Endpoint** (e.g. `guardianlens-db.xxxx.eu-north-1.rds.amazonaws.com`).
 
 Connection string for Django:
 
@@ -63,7 +63,7 @@ python -c "import urllib.parse; print(urllib.parse.quote('YOUR_PASSWORD', safe='
 2. Environment tier: **Web server environment**.
 3. Environment information:
    - Environment name: `GuardianLens-Backend-env`
-   - Domain: leave generated (e.g. `GuardianLens-Backend-env.us-east-1.elasticbeanstalk.com`)
+   - Domain: leave generated (e.g. `GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com`)
 4. Platform:
    - Platform: **Python**
    - Platform branch: **Python 3.13 running on 64bit Amazon Linux 2023**
@@ -77,7 +77,7 @@ python -c "import urllib.parse; print(urllib.parse.quote('YOUR_PASSWORD', safe='
 8. Under Load balancer (if shown): health check path `/api/health/`,
    protocol HTTP, port 80.
 9. **Create environment** and wait until health is **Ok**. Note the URL:
-   `https://GuardianLens-Backend-env.us-east-1.elasticbeanstalk.com`
+   `https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com`
    (HTTPS is enabled in Step 5).
 
 ---
@@ -105,7 +105,7 @@ Edit → Environment properties** and add:
 |---|---|
 | `DJANGO_SECRET_KEY` | long random string (see command below) |
 | `DATABASE_URL` | `postgres://guardianlens:...@<rds-endpoint>:5432/guardianlens` |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://GuardianLens-Backend-env.us-east-1.elasticbeanstalk.com` |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com` |
 | `DJANGO_ALLOWED_HOSTS` | leave unset (defaults to `*` so ALB health checks work) |
 | `DJANGO_DEBUG` | `0` (already set by `.ebextensions`) |
 | `DISABLE_AUTH` | `0` (already set by `.ebextensions`) |
@@ -121,7 +121,7 @@ Optional email settings (password reset + weekly summaries):
 | Name | Value |
 |---|---|
 | `EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` |
-| `EMAIL_HOST` | `email-smtp.us-east-1.amazonaws.com` (SES) |
+| `EMAIL_HOST` | `email-smtp.eu-north-1.amazonaws.com` (SES) |
 | `EMAIL_PORT` | `587` |
 | `EMAIL_USE_TLS` | `1` |
 | `EMAIL_HOST_USER` | SES SMTP username |
@@ -142,10 +142,10 @@ default Elastic Beanstalk certificate.
    - Port: `443`
    - Protocol: `HTTPS`
    - SSL certificate: **Elastic Beanstalk default certificate**
-     (`*.us-east-1.elasticbeanstalk.com`)
+     (`*.eu-north-1.elasticbeanstalk.com`)
 3. Optional: edit the port 80 listener rule to **Redirect to HTTPS** on 443.
 4. Save and wait for the update.
-5. Verify: `https://GuardianLens-Backend-env.us-east-1.elasticbeanstalk.com/api/health/`
+5. Verify: `https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com/api/health/`
    should return `{"status": "ok"}`.
 
 ---
@@ -199,11 +199,11 @@ Both apps already read `API_BASE_URL` at build/run time.
 ```powershell
 # Parent app
 cd apps\parent_app
-flutter run --dart-define=API_BASE_URL=https://GuardianLens-Backend-env.us-east-1.elasticbeanstalk.com
+flutter run --dart-define=API_BASE_URL=https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com
 
 # Child agent
 cd apps\child_agent
-flutter run --dart-define=API_BASE_URL=https://GuardianLens-Backend-env.us-east-1.elasticbeanstalk.com
+flutter run --dart-define=API_BASE_URL=https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com
 ```
 
 Use the same flag for `flutter build apk --dart-define=...` / release builds.
