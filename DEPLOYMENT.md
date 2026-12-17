@@ -1,20 +1,35 @@
 # GuardianLens Backend Deployment (AWS)
 
-Architecture: **Elastic Beanstalk (native Python 3.13 platform, no Docker)**
-+ **RDS for PostgreSQL** + **CodePipeline / CodeBuild** for automatic deploys.
-Region: **eu-north-1**. No custom domain: the app uses the Beanstalk HTTPS URL.
+Architecture: **Elastic Beanstalk (native Python 3.15 platform, no Docker)**
++ **Application Load Balancer (internal)** + **CloudFront (VPC origin)** +
+**RDS for PostgreSQL** + **CodePipeline / CodeBuild** for automatic deploys.
+Region: **eu-north-1**. No custom domain: the apps use the CloudFront HTTPS URL.
 
 ```
-GitHub main ──► CodePipeline ──► CodeBuild ──► Elastic Beanstalk (EC2 + ALB) ──► RDS PostgreSQL
-                                                  │
-                                                  └─ HTTPS: https://<env>.eu-north-1.elasticbeanstalk.com
+GitHub main ─► CodePipeline ─► CodeBuild ─► Elastic Beanstalk (EC2 + internal ALB) ─► RDS PostgreSQL
+                                                   ▲
+                                                   │ private VPC origin (HTTP:80)
+                                        CloudFront (HTTPS, *.cloudfront.net default cert)
+                                                   │
+                          https://d1u0od8csdmwjs.cloudfront.net
 ```
+
+- Environment: `GuardianLens-Backend-env-1` (load balanced, min 1 / max 4, t3.micro + t3.small)
+- The ALB is **internal** and has an HTTP:80 listener only; public traffic reaches
+  it only through CloudFront via a VPC origin (`guardianlens-origin`).
+- CloudFront: CachingDisabled, AllViewerExceptHostHeader, all HTTP methods,
+  redirect HTTP → HTTPS, default `*.cloudfront.net` certificate.
+- AWS does not issue ACM certificates for `*.elasticbeanstalk.com`; CloudFront's
+  default certificate is what provides trusted HTTPS without a custom domain.
+- Old single-instance environment `GuardianLens-Backend-env` can be deleted once
+  the CloudFront URL is verified.
 
 Files that make this work (already in the repo):
 
 - `Procfile` – starts Django with Gunicorn (`config.wsgi:application`)
-- `.ebextensions/01_django.config` – health check path, WSGI settings,
-  runs `migrate` and `collectstatic` on every deploy
+- `.ebextensions/01_django.config` – health check path, WSGI settings, and
+  container commands `00_ensure_database`, `01_migrate`, `02_collectstatic`
+- `backend/ensure_database.py` – creates the `guardianlens` database on RDS if missing
 - `buildspec.yml` – CodeBuild installs `requirements.txt` and runs checks
 - `scripts/package_backend.py` – builds `dist/guardianlens-backend.zip` for
   manual console uploads
@@ -132,21 +147,28 @@ Apply changes and wait for the environment to update.
 
 ---
 
-## Step 5 – Enable HTTPS on the load balancer
+## Step 5 – HTTPS via CloudFront VPC origin
 
-Elastic Beanstalk gives the environment an HTTPS URL on port 443 using the
-default Elastic Beanstalk certificate.
+AWS does not issue ACM certificates for `*.elasticbeanstalk.com`, and the
+environment's ALB is internal. Public HTTPS is provided by CloudFront:
 
-1. **Configuration → Load balancer → Edit** (or **Listeners** section).
-2. Add listener:
-   - Port: `443`
-   - Protocol: `HTTPS`
-   - SSL certificate: **Elastic Beanstalk default certificate**
-     (`*.eu-north-1.elasticbeanstalk.com`)
-3. Optional: edit the port 80 listener rule to **Redirect to HTTPS** on 443.
-4. Save and wait for the update.
-5. Verify: `https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com/api/health/`
-   should return `{"status": "ok"}`.
+1. **CloudFront → VPC origins → Create VPC origin**:
+   - Name: `guardianlens-origin`
+   - Origin ARN: the environment's ALB ARN
+   - Protocol: **HTTP only**, port 80
+   - Wait for status **Deployed**.
+2. **CloudFront → Distributions → Create distribution**:
+   - Origin domain: select the VPC origin `guardianlens-origin`
+   - Viewer protocol policy: **Redirect HTTP to HTTPS**
+   - Allowed HTTP methods: GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE
+   - Cache policy: **Managed-CachingDisabled** (`4135ea2d-6df8-44a3-9df3-4b5a84be39ad`)
+   - Origin request policy: **Managed-AllViewerExceptHostHeader** (`b689b0a8-53d0-40ab-baf2-68738e2966ac`)
+   - WAF: disabled; no alternate domain/custom certificate needed
+   - Price class: All
+3. Set `DJANGO_CSRF_TRUSTED_ORIGINS` on the environment to
+   `https://<distribution-domain>.cloudfront.net`.
+4. Verify: `https://<distribution-domain>.cloudfront.net/api/health/` returns
+   `{"status": "ok"}` (and HTTP:80 redirects to HTTPS).
 
 ---
 
@@ -199,11 +221,11 @@ Both apps already read `API_BASE_URL` at build/run time.
 ```powershell
 # Parent app
 cd apps\parent_app
-flutter run --dart-define=API_BASE_URL=https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com
+flutter run --dart-define=API_BASE_URL=https://d1u0od8csdmwjs.cloudfront.net
 
 # Child agent
 cd apps\child_agent
-flutter run --dart-define=API_BASE_URL=https://GuardianLens-Backend-env.eu-north-1.elasticbeanstalk.com
+flutter run --dart-define=API_BASE_URL=https://d1u0od8csdmwjs.cloudfront.net
 ```
 
 Use the same flag for `flutter build apk --dart-define=...` / release builds.
