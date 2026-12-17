@@ -41,7 +41,8 @@ class ModerationScreen extends StatefulWidget {
   State<ModerationScreen> createState() => _ModerationScreenState();
 }
 
-class _ModerationScreenState extends State<ModerationScreen> {
+class _ModerationScreenState extends State<ModerationScreen>
+    with WidgetsBindingObserver {
   static const _uuid = Uuid();
 
   ModeratorClassifier? _classifier;
@@ -69,22 +70,34 @@ class _ModerationScreenState extends State<ModerationScreen> {
   String? _error;
   bool _monitoring = false;
   bool _accessibilityEnabled = false;
-  bool _userStopped = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ruleTimer?.cancel();
     _retryTimer?.cancel();
     _controlTimer?.cancel();
     _controller?.stop();
     _classifier?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final rule = _rule;
+    if (rule != null) {
+      unawaited(_configureNative(rule));
+    } else {
+      unawaited(_refreshNativeStatus());
+    }
   }
 
   Future<void> _load() async {
@@ -250,27 +263,32 @@ class _ModerationScreenState extends State<ModerationScreen> {
 
   /// Gives the native service everything it needs to keep working after this
   /// Flutter screen is closed. No screenshot or text is ever handed to it.
+  /// Protection runs automatically unless the parent pauses it or a schedule
+  /// blocks it.
   Future<void> _configureNative(MonitoringRule rule) async {
     await _controller?.screenCapture.configureMonitor(
       baseUrl: ApiConfig.baseUrl,
       credential: widget.session.credential,
       ruleJson: jsonEncode(rule.toJson()),
-      enabled: !_userStopped,
+      enabled: !rule.isPaused && !_controlBlocked,
     );
+    await _refreshNativeStatus();
   }
 
   Future<void> _refreshNativeStatus() async {
     final capture = _controller?.screenCapture;
     if (capture == null) return;
     final enabled = await capture.isAccessibilityEnabled();
-    final monitorEnabled = await capture.isMonitorEnabled();
     final running = await capture.isNativeMonitorRunning();
     if (!mounted) return;
     setState(() {
       _accessibilityEnabled = enabled;
-      _userStopped = !monitorEnabled;
       _monitoring = running;
     });
+  }
+
+  Future<void> _openAccessibilitySettings() async {
+    await _controller?.screenCapture.openAccessibilitySettings();
   }
 
   /// Android can identify the foreground app when Usage access was granted.
@@ -328,6 +346,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
         now: now,
       );
       if (!mounted) return;
+      final wasBlocked = _controlBlocked;
       setState(() {
         _controlBlocked = !decision.allowed;
         _controlNote = decision.allowed ? null : decision.reason;
@@ -338,6 +357,9 @@ class _ModerationScreenState extends State<ModerationScreen> {
         if (!mounted) return;
         setState(() => _monitoring = false);
         _lastControlTick = null;
+      }
+      if (wasBlocked != _controlBlocked) {
+        await _configureNative(rule);
       }
     } catch (_) {
       if (!mounted) return;
@@ -432,73 +454,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
     setState(() => _error = '$error');
   }
 
-  Future<void> _toggleMonitoring() async {
-    final controller = _controller;
-    if (controller == null) return;
-    if (_rule?.isPaused == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Your parent has paused monitoring.')),
-      );
-      return;
-    }
-
-    final capture = controller.screenCapture;
-    if (_monitoring) {
-      await _recordControlTime(package: await _foregroundPackage());
-      _userStopped = true;
-      await capture.setMonitorEnabled(false);
-      if (!mounted) return;
-      setState(() => _monitoring = false);
-      _lastControlTick = null;
-      return;
-    }
-
-    if (_controlBlocked || (_rule != null && _rule!.appControls.isNotEmpty)) {
-      // A window can close between timer ticks; always re-check before start.
-      await _enforceAppControls();
-      if (!mounted) return;
-      if (_controlBlocked) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(_controlNote ?? 'Your parent set an app schedule.'),
-          ),
-        );
-        return;
-      }
-    }
-
-    if (!_accessibilityEnabled) {
-      await capture.openAccessibilitySettings();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Turn on GuardianLens protection here. It will keep checking '
-            'selected apps even after you leave this app.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    _userStopped = false;
-    final rule = _rule ?? MonitoringRule.defaults;
-    await _configureNative(rule);
-    await capture.setMonitorEnabled(true);
-    await _refreshNativeStatus();
-    if (!mounted) return;
-    _lastControlTick = DateTime.now();
-    if (!_monitoring) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Protection will start when Android reconnects the service.',
-          ),
-        ),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final ready = _classifier != null;
@@ -518,6 +473,9 @@ class _ModerationScreenState extends State<ModerationScreen> {
               ready: ready,
               monitoring: _monitoring,
               paused: paused,
+              scheduleBlocked: _controlBlocked,
+              scheduleNote: _controlNote,
+              accessibilityEnabled: _accessibilityEnabled,
               error: _error,
               session: widget.session,
               rule: rule,
@@ -535,38 +493,9 @@ class _ModerationScreenState extends State<ModerationScreen> {
                 onUsageAccess: () => unawaited(_controller?.openUsageAccess()),
               ),
             ],
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: ready && !paused && !_controlBlocked
-                  ? _toggleMonitoring
-                  : null,
-              icon: Icon(
-                paused || _controlBlocked
-                    ? Icons.pause_circle_outline
-                    : _monitoring
-                    ? Icons.stop
-                    : Icons.play_arrow,
-              ),
-              label: Text(
-                paused
-                    ? 'Paused by parent'
-                    : _controlBlocked
-                    ? 'Paused by schedule'
-                    : _monitoring
-                    ? 'Stop protection'
-                    : _accessibilityEnabled
-                    ? 'Start protection'
-                    : 'Enable background protection',
-              ),
-            ),
             if (!_accessibilityEnabled && !paused) ...[
-              const SizedBox(height: 10),
-              Text(
-                'One-time setup: allow GuardianLens in Android Accessibility '
-                'settings so protection continues outside this app.',
-                style: TextStyle(fontSize: 12, color: colors.textSecondary),
-                textAlign: TextAlign.center,
-              ),
+              const SizedBox(height: 12),
+              _PermissionPromptCard(onOpenSettings: _openAccessibilitySettings),
             ],
           ],
         ),
@@ -599,11 +528,96 @@ class _Panel extends StatelessWidget {
   }
 }
 
+class _PermissionPromptCard extends StatelessWidget {
+  const _PermissionPromptCard({required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return _Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryBlue.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.accessibility_new,
+                  size: 18,
+                  color: AppColors.primaryBlue,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'One-time setup',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Allow GuardianLens in Android Accessibility settings so '
+                      'protection can keep working in the background.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.5,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: onOpenSettings,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryBlue,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text(
+                'Open Android settings',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _StatusSummaryCard extends StatelessWidget {
   const _StatusSummaryCard({
     required this.ready,
     required this.monitoring,
     required this.paused,
+    required this.scheduleBlocked,
+    required this.scheduleNote,
+    required this.accessibilityEnabled,
     required this.error,
     required this.session,
     required this.rule,
@@ -615,6 +629,9 @@ class _StatusSummaryCard extends StatelessWidget {
   final bool ready;
   final bool monitoring;
   final bool paused;
+  final bool scheduleBlocked;
+  final String? scheduleNote;
+  final bool accessibilityEnabled;
   final String? error;
   final DeviceSession session;
   final MonitoringRule? rule;
@@ -643,6 +660,18 @@ class _StatusSummaryCard extends StatelessWidget {
       statusColor = AppColors.warningOrange;
       statusTitle = 'Paused by parent';
       statusSubtitle = 'Monitoring is paused for this device';
+    } else if (scheduleBlocked) {
+      statusIcon = Icons.schedule;
+      statusColor = AppColors.warningOrange;
+      statusTitle = 'Paused by schedule';
+      statusSubtitle =
+          scheduleNote ??
+          'Protection will start again during allowed app times';
+    } else if (!accessibilityEnabled) {
+      statusIcon = Icons.accessibility_new;
+      statusColor = AppColors.warningOrange;
+      statusTitle = 'Permission needed';
+      statusSubtitle = 'Allow GuardianLens in Android Accessibility settings';
     } else if (monitoring) {
       statusIcon = Icons.shield;
       statusColor = AppColors.successGreen;

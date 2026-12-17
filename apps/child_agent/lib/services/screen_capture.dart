@@ -62,7 +62,8 @@ class ScreenCapture {
   Future<void> stop() => _channel.invokeMethod<void>('stop');
 
   /// Stores the credential/rule the native accessibility monitor needs when
-  /// Flutter is not running. [enabled] is false when the child stops it.
+  /// Flutter is not running. [enabled] is false when the parent pauses
+  /// monitoring or an app schedule blocks it.
   Future<void> configureMonitor({
     required String baseUrl,
     required String credential,
