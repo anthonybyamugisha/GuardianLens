@@ -1,0 +1,27 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.13
+    commands:
+      - pip install -r requirements.txt
+  build:
+    commands:
+      - python backend/manage.py check
+  post_build:
+    commands:
+      - echo "Build complete; CodePipeline will deploy the artifact to Elastic Beanstalk"
+
+artifacts:
+  files:
+    - backend/**/*
+    - requirements.txt
+    - Procfile
+    - .ebextensions/**/*
+  exclude-paths:
+    - backend/.env
+    - backend/db.sqlite3
+    - backend/**/__pycache__/**
+    - backend/**/*.pyc
+    - backend/staticfiles/**
