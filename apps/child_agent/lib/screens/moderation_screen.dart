@@ -55,7 +55,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
   final AppControlGate _appControlGate = AppControlGate();
   bool _flushingEvents = false;
   bool _enforcingControls = false;
-  int _pendingEvents = 0;
 
   /// Last time sampled screen time was counted against the app controls.
   DateTime? _lastControlTick;
@@ -71,10 +70,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
   bool _monitoring = false;
   bool _accessibilityEnabled = false;
   bool _userStopped = false;
-  int _warnings = 0;
-  int _reported = 0;
-  String? _reportNote;
-  bool _reportFailed = false;
 
   @override
   void initState() {
@@ -366,39 +361,8 @@ class _ModerationScreenState extends State<ModerationScreen> {
         stopOnError: (error) => error is ApiException && error.isUnauthorized,
       );
       if (result.stopped) await _handleUnpaired();
-      if (!mounted) return result;
-      setState(() {
-        _pendingEvents = result.remaining;
-        if (result.sent > 0) {
-          _reported += result.sent;
-          _reportFailed = false;
-          _reportNote = result.remaining > 0
-              ? '${result.remaining} report(s) still waiting to sync.'
-              : 'Last report sent to your parent.';
-        } else if (result.failed > 0 || result.remaining > 0) {
-          _reportFailed = true;
-          _reportNote = result.remaining > 0
-              ? '${result.remaining} report(s) saved on this device. '
-                    'We’ll send them automatically.'
-              : null;
-        }
-      });
       return result;
     } catch (_) {
-      var pending = _pendingEvents;
-      try {
-        pending = await queue.pendingCount();
-      } catch (_) {
-        // Keep the last known count if storage itself is unavailable.
-      }
-      if (!mounted) return null;
-      setState(() {
-        _pendingEvents = pending;
-        _reportFailed = true;
-        _reportNote =
-            'Reports are saved on this device until the connection '
-            'is available again.';
-      });
       return null;
     } finally {
       _flushingEvents = false;
@@ -427,7 +391,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
 
   void _handleWarning(ModerationResult result) {
     if (!mounted) return;
-    setState(() => _warnings++);
     unawaited(_report(result));
     showWarningOverlay(context);
   }
@@ -454,11 +417,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
       });
       await _flushEvents();
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _reportFailed = true;
-        _reportNote = 'Could not save the report on this device.';
-      });
+      // The report stays queued for the next automatic retry.
     }
   }
 
@@ -560,28 +519,13 @@ class _ModerationScreenState extends State<ModerationScreen> {
               monitoring: _monitoring,
               paused: paused,
               error: _error,
-              labels: _classifier?.labels ?? const [],
               session: widget.session,
               rule: rule,
               syncing: _syncingRule,
-              ruleError: _ruleError,
-              pendingEvents: _pendingEvents,
               usingCachedRule: _usingCachedRule,
-              onRefresh: _syncingRule ? null : () => _syncRule(),
-              onRetry: () {
-                if (!_syncingRule) unawaited(_syncRule());
-                unawaited(_flushEvents());
-              },
+              hasConnectionIssue: _ruleError != null,
             ),
             const SizedBox(height: 16),
-            _ConfigCard(
-              threshold:
-                  _controller?.threshold ?? ModerationConfig.unsafeThreshold,
-              interval:
-                  _controller?.sampleInterval ??
-                  ModerationConfig.sampleInterval,
-              sensitivity: rule?.sensitivityLabel,
-            ),
             if (rule != null && rule.appControls.isNotEmpty) ...[
               const SizedBox(height: 12),
               _AppControlsCard(
@@ -624,32 +568,6 @@ class _ModerationScreenState extends State<ModerationScreen> {
                 textAlign: TextAlign.center,
               ),
             ],
-            if (_warnings > 0) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Warnings shown: $_warnings',
-                style: TextStyle(color: AppColors.dangerRedLight),
-              ),
-            ],
-            if (_reported > 0) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Reports sent: $_reported',
-                style: TextStyle(color: AppColors.successGreen),
-              ),
-            ],
-            if (_reportNote != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                _reportNote!,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: _reportFailed
-                      ? AppColors.warningOrange
-                      : AppColors.successGreen,
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -687,36 +605,29 @@ class _StatusSummaryCard extends StatelessWidget {
     required this.monitoring,
     required this.paused,
     required this.error,
-    required this.labels,
     required this.session,
     required this.rule,
     required this.syncing,
-    required this.ruleError,
-    required this.pendingEvents,
     required this.usingCachedRule,
-    required this.onRefresh,
-    required this.onRetry,
+    required this.hasConnectionIssue,
   });
 
   final bool ready;
   final bool monitoring;
   final bool paused;
   final String? error;
-  final List<String> labels;
   final DeviceSession session;
   final MonitoringRule? rule;
   final bool syncing;
-  final String? ruleError;
-  final int pendingEvents;
   final bool usingCachedRule;
-  final VoidCallback? onRefresh;
-  final VoidCallback onRetry;
+  final bool hasConnectionIssue;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final rule = this.rule;
     final synced = rule != null && !rule.needsAcknowledgement;
+    final connected = synced && !usingCachedRule;
 
     final IconData statusIcon;
     final Color statusColor;
@@ -726,7 +637,7 @@ class _StatusSummaryCard extends StatelessWidget {
       statusIcon = Icons.error_outline;
       statusColor = AppColors.dangerRed;
       statusTitle = 'Something went wrong';
-      statusSubtitle = error!;
+      statusSubtitle = 'Please try again in a moment';
     } else if (paused) {
       statusIcon = Icons.pause_circle_outline;
       statusColor = AppColors.warningOrange;
@@ -736,39 +647,33 @@ class _StatusSummaryCard extends StatelessWidget {
       statusIcon = Icons.shield;
       statusColor = AppColors.successGreen;
       statusTitle = 'Protection active';
-      statusSubtitle = 'Sampling the screen regularly';
+      statusSubtitle = 'GuardianLens is quietly checking for you';
     } else if (ready) {
       statusIcon = Icons.verified_user_outlined;
       statusColor = AppColors.primaryBlue;
       statusTitle = 'Ready';
-      statusSubtitle = 'Classes: ${labels.join(", ")}';
+      statusSubtitle = 'Protection is getting ready';
     } else {
       statusIcon = Icons.hourglass_top;
       statusColor = AppColors.warningOrange;
       statusTitle = 'Starting up';
-      statusSubtitle = 'Loading the on-device model...';
+      statusSubtitle = 'Getting GuardianLens ready';
     }
 
     final connectionText = rule == null
-        ? 'Fetching your parent\'s settings...'
+        ? 'Connecting to your parent...'
         : usingCachedRule
-        ? 'Rule v${rule.version} saved on this device'
-        : 'Rule v${rule.version} ${synced ? 'synced' : 'pending'}';
-    final metaParts = <String>[
-      if (rule != null) 'Sensitivity: ${rule.sensitivityLabel}',
-      if (rule != null) 'Sampling every ${rule.sampleInterval.inSeconds}s',
-      if (rule != null && rule.monitoredPackages.isNotEmpty)
-        '${rule.monitoredPackages.length} apps',
-      if (pendingEvents > 0) '$pendingEvents queued',
-    ];
-    final hasOfflineCallout = ruleError != null || pendingEvents > 0;
-    final pendingLabel =
-        '$pendingEvents report${pendingEvents == 1 ? '' : 's'} waiting to sync.';
-    final calloutMessage = ruleError == null
-        ? pendingLabel
-        : pendingEvents > 0
-        ? '$ruleError $pendingLabel'
-        : ruleError!;
+        ? 'Using your last saved settings'
+        : synced
+        ? 'Connected to your parent'
+        : 'Updating settings...';
+    final connectionColor = connected
+        ? AppColors.successGreen
+        : AppColors.warningOrange;
+    final calloutMessage = usingCachedRule
+        ? 'Using your last saved settings while we reconnect.'
+        : 'Having trouble reaching GuardianLens. '
+              'We will keep trying automatically.';
 
     return _Panel(
       child: Column(
@@ -835,68 +740,35 @@ class _StatusSummaryCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              TextButton(
-                onPressed: onRefresh,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: syncing
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text(
-                        'Sync',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-              ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Row(
             children: [
-              Icon(
-                synced
-                    ? Icons.check_circle_outline
-                    : Icons.sync_problem_outlined,
-                size: 14,
-                color: synced
-                    ? AppColors.successGreen
-                    : AppColors.warningOrange,
-              ),
+              if (syncing)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                Icon(
+                  connected
+                      ? Icons.check_circle_outline
+                      : Icons.sync_problem_outlined,
+                  size: 14,
+                  color: connectionColor,
+                ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   connectionText,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: synced
-                        ? AppColors.successGreen
-                        : AppColors.warningOrange,
-                  ),
+                  style: TextStyle(fontSize: 11, color: connectionColor),
                 ),
               ),
             ],
           ),
-          if (metaParts.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              metaParts.join(' ? '),
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.4,
-                color: colors.textSecondary,
-              ),
-            ),
-          ],
-          if (hasOfflineCallout) ...[
+          if (hasConnectionIssue) ...[
             const SizedBox(height: 12),
             Container(
               width: double.infinity,
@@ -921,22 +793,6 @@ class _StatusSummaryCard extends StatelessWidget {
                         fontSize: 11,
                         height: 1.4,
                         color: colors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: onRetry,
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 32),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: const Text(
-                      'Retry',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -1037,50 +893,6 @@ class _AppControlsCard extends StatelessWidget {
                 label: const Text('Allow usage access for exact app limits'),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ConfigCard extends StatelessWidget {
-  const _ConfigCard({
-    required this.threshold,
-    required this.interval,
-    this.sensitivity,
-  });
-
-  final double threshold;
-  final Duration interval;
-  final String? sensitivity;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return _Panel(
-      padding: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Configuration',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: colors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Input size: '
-              '${ModerationConfig.imageSize}×${ModerationConfig.imageSize}',
-            ),
-            Text('Sensitivity: ${sensitivity ?? "Balanced"}'),
-            Text('Threshold: ${threshold.toStringAsFixed(2)}'),
-            Text('Sample interval: ${interval.inSeconds}s'),
           ],
         ),
       ),
