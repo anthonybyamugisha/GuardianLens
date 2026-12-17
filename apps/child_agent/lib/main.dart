@@ -2,11 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/safety_notification.dart';
 import 'screens/home_screen.dart';
-import 'screens/pairing_screen.dart';
 import 'screens/protection_screen.dart';
 import 'screens/safety_screen.dart';
 import 'screens/settings_screen.dart';
@@ -56,7 +54,6 @@ class ChildAppRoot extends StatefulWidget {
 class _ChildAppRootState extends State<ChildAppRoot> {
   late final ChildApiClient _api = ChildApiClient(client: widget.httpClient);
   DeviceSession? _session;
-  bool _setupComplete = false;
   bool _loading = true;
 
   @override
@@ -66,40 +63,23 @@ class _ChildAppRootState extends State<ChildAppRoot> {
   }
 
   Future<void> _restore() async {
-    final results = await Future.wait<Object?>([
-      DeviceSession.load(),
-      SharedPreferences.getInstance(),
-    ]);
+    final session = await DeviceSession.load();
     if (!mounted) return;
 
-    final session = results[0] as DeviceSession?;
-    final prefs = results[1] as SharedPreferences;
     _session = session;
-    _setupComplete = prefs.getBool('is_setup_complete') ?? session != null;
     _api.credential = session?.credential;
     setState(() => _loading = false);
   }
 
-  void _onPaired() {
+  void _onCompleted() {
     _restore();
   }
 
-  Future<void> _onUnpaired() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('is_setup_complete', false);
-    if (!mounted) return;
+  void _onUnpaired() {
     setState(() {
       _session = null;
-      _setupComplete = false;
       _api.credential = null;
     });
-  }
-
-  Future<void> _onSetupComplete() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('is_setup_complete', true);
-    if (!mounted) return;
-    setState(() => _setupComplete = true);
   }
 
   @override
@@ -110,10 +90,7 @@ class _ChildAppRootState extends State<ChildAppRoot> {
 
     final session = _session;
     if (session == null) {
-      if (!_setupComplete) {
-        return SetupFlow(onComplete: _onSetupComplete);
-      }
-      return PairingScreen(api: _api, onPaired: _onPaired);
+      return SetupFlow(api: _api, onComplete: _onCompleted);
     }
 
     return ChildAppShell(api: _api, session: session, onUnpaired: _onUnpaired);

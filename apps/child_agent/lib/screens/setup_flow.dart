@@ -1,31 +1,155 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../data/mock_data.dart';
+import '../services/api_client.dart';
+import '../services/device_session.dart';
+import '../services/screen_capture.dart';
 import '../widgets/brand_logo.dart';
 
+/// Real onboarding shell for an unpaired child device:
+/// welcome, pairing, Android permissions, and completion.
 class SetupFlow extends StatefulWidget {
-  const SetupFlow({super.key, required this.onComplete});
+  const SetupFlow({super.key, required this.api, required this.onComplete});
 
+  final ChildApiClient api;
   final VoidCallback onComplete;
 
   @override
   State<SetupFlow> createState() => _SetupFlowState();
 }
 
-class _SetupFlowState extends State<SetupFlow> {
+class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
+  static const _capture = ScreenCapture();
+
   int _step = 0;
   final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _nameController = TextEditingController(
+    text: 'My phone',
+  );
+
+  bool _isConnecting = false;
+  String? _error;
+  DeviceSession? _pairedSession;
+  bool _accessibilityGranted = false;
+  bool _usageGranted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _codeController.dispose();
+    _nameController.dispose();
     super.dispose();
   }
 
-  void _goToStep(int step) => setState(() => _step = step);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _step == 2) {
+      unawaited(_refreshPermissions());
+    }
+  }
+
+  String get _normalisedCode =>
+      _codeController.text.replaceAll(RegExp('[^A-Za-z0-9]'), '').toUpperCase();
+
+  void _goToStep(int step) {
+    setState(() => _step = step);
+    if (step == 2) {
+      unawaited(_refreshPermissions());
+    }
+  }
+
+  Future<void> _refreshPermissions() async {
+    final results = await Future.wait<bool>([
+      _capture.isAccessibilityEnabled(),
+      _capture.hasUsageAccess(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _accessibilityGranted = results[0];
+      _usageGranted = results[1];
+    });
+  }
+
+  Future<void> _connect() async {
+    final code = _normalisedCode;
+    final name = _nameController.text.trim();
+
+    if (code.length < 8) {
+      setState(() => _error = 'Enter the full code from the parent app.');
+      return;
+    }
+    if (name.isEmpty) {
+      setState(() => _error = 'Give this device a name first.');
+      return;
+    }
+
+    setState(() {
+      _isConnecting = true;
+      _error = null;
+    });
+
+    try {
+      final paired = await widget.api.redeemPairingCode(code: code, name: name);
+      final session = DeviceSession.fromPairedDevice(paired);
+      await session.save();
+      widget.api.credential = session.credential;
+
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _pairedSession = session;
+        _step = 2;
+      });
+      unawaited(_refreshPermissions());
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = error.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = 'Could not connect right now. Please try again.';
+      });
+    }
+  }
+
+  Future<void> _openAccessibility() async {
+    await _capture.openAccessibilitySettings();
+    if (mounted) {
+      unawaited(_refreshPermissions());
+    }
+  }
+
+  Future<void> _openUsageAccess() async {
+    await _capture.openUsageAccess();
+    if (mounted) {
+      unawaited(_refreshPermissions());
+    }
+  }
+
+  void _advanceFromPermissions() {
+    if (!_accessibilityGranted) {
+      unawaited(_openAccessibility());
+      return;
+    }
+    if (!_usageGranted) {
+      unawaited(_openUsageAccess());
+      return;
+    }
+    _goToStep(3);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,17 +202,28 @@ class _SetupFlowState extends State<SetupFlow> {
         return _WelcomeScreen(onNext: () => _goToStep(1));
       case 1:
         return _PairDeviceScreen(
-          controller: _codeController,
-          onNext: () => _goToStep(2),
+          nameController: _nameController,
+          codeController: _codeController,
+          busy: _isConnecting,
+          error: _error,
+          onConnect: _connect,
           onBack: () => _goToStep(0),
         );
       case 2:
         return _PermissionsScreen(
-          onNext: () => _goToStep(3),
-          onBack: () => _goToStep(1),
+          accessibilityGranted: _accessibilityGranted,
+          usageGranted: _usageGranted,
+          onOpenAccessibility: _openAccessibility,
+          onOpenUsage: _openUsageAccess,
+          onContinue: _advanceFromPermissions,
+          onSkip: () => _goToStep(3),
         );
       case 3:
-        return _CompleteScreen(onComplete: widget.onComplete);
+        return _CompleteScreen(
+          deviceName: _pairedSession?.deviceName ?? 'This device',
+          ready: _accessibilityGranted,
+          onComplete: widget.onComplete,
+        );
       default:
         return _WelcomeScreen(onNext: () => _goToStep(1));
     }
@@ -117,9 +252,9 @@ class _WelcomeScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            'Welcome, ${child.name}!',
-            style: const TextStyle(
+          const Text(
+            'Welcome!',
+            style: TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w600,
               color: Color(0xFF252523),
@@ -210,13 +345,19 @@ class _WelcomeScreen extends StatelessWidget {
 
 class _PairDeviceScreen extends StatelessWidget {
   const _PairDeviceScreen({
-    required this.controller,
-    required this.onNext,
+    required this.nameController,
+    required this.codeController,
+    required this.busy,
+    required this.error,
+    required this.onConnect,
     required this.onBack,
   });
 
-  final TextEditingController controller;
-  final VoidCallback onNext;
+  final TextEditingController nameController;
+  final TextEditingController codeController;
+  final bool busy;
+  final String? error;
+  final VoidCallback onConnect;
   final VoidCallback onBack;
 
   @override
@@ -292,7 +433,7 @@ class _PairDeviceScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Center(
                   child: Text(
-                    'Scan the QR code with your camera',
+                    'The pairing code appears in your parent\'s app',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w500,
@@ -309,25 +450,68 @@ class _PairDeviceScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 TextField(
-                  controller: controller,
+                  key: const Key('setup-pairing-code'),
+                  controller: codeController,
                   textCapitalization: TextCapitalization.characters,
-                  maxLength: 8,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  maxLength: 14,
                   inputFormatters: [
-                    TextInputFormatter.withFunction((oldValue, newValue) {
-                      return newValue.copyWith(
-                        text: newValue.text.toUpperCase(),
-                      );
-                    }),
+                    FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9-]')),
+                    _UpperCaseTextFormatter(),
                   ],
                   decoration: InputDecoration(
                     counterText: '',
-                    hintText: 'e.g. GL-4829',
+                    hintText: 'GL-XXXX-XXXX',
                     hintStyle: const TextStyle(
                       color: Color(0xFFC2BFCD),
                       fontSize: 14,
                     ),
                     prefixIcon: const Icon(
                       Icons.key_outlined,
+                      size: 17,
+                      color: Color(0xFF8D8A99),
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    contentPadding: const EdgeInsets.symmetric(
+                      vertical: 13,
+                      horizontal: 14,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFDDD9E8)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFDDD9E8)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFF378ADD)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Device name',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('setup-device-name'),
+                  controller: nameController,
+                  textCapitalization: TextCapitalization.words,
+                  maxLength: 60,
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: 'e.g. My phone',
+                    hintStyle: const TextStyle(
+                      color: Color(0xFFC2BFCD),
+                      fontSize: 14,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.smartphone,
                       size: 17,
                       color: Color(0xFF8D8A99),
                     ),
@@ -360,15 +544,45 @@ class _PairDeviceScreen extends StatelessWidget {
                     height: 1.4,
                   ),
                 ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        size: 16,
+                        color: Color(0xFFC15E14),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          error!,
+                          style: const TextStyle(
+                            color: Color(0xFFC15E14),
+                            fontSize: 11,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const Spacer(),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: controller,
-                  builder: (context, value, _) {
-                    final canContinue =
-                        value.text.replaceAll(RegExp(r'\s'), '').length >= 4;
+                AnimatedBuilder(
+                  animation: Listenable.merge([codeController, nameController]),
+                  builder: (context, _) {
+                    final code = codeController.text
+                        .replaceAll(RegExp('[^A-Za-z0-9]'), '')
+                        .toUpperCase();
+                    final canConnect =
+                        !busy &&
+                        code.length >= 8 &&
+                        nameController.text.trim().isNotEmpty;
                     return _PrimaryButton(
                       label: 'Connect device',
-                      onPressed: canContinue ? onNext : null,
+                      loading: busy,
+                      onPressed: canConnect ? onConnect : null,
                     );
                   },
                 ),
@@ -384,16 +598,29 @@ class _PairDeviceScreen extends StatelessWidget {
 }
 
 class _PermissionsScreen extends StatelessWidget {
-  const _PermissionsScreen({required this.onNext, required this.onBack});
+  const _PermissionsScreen({
+    required this.accessibilityGranted,
+    required this.usageGranted,
+    required this.onOpenAccessibility,
+    required this.onOpenUsage,
+    required this.onContinue,
+    required this.onSkip,
+  });
 
-  final VoidCallback onNext;
-  final VoidCallback onBack;
+  final bool accessibilityGranted;
+  final bool usageGranted;
+  final VoidCallback onOpenAccessibility;
+  final VoidCallback onOpenUsage;
+  final VoidCallback onContinue;
+  final VoidCallback onSkip;
 
   @override
   Widget build(BuildContext context) {
+    final allGranted = accessibilityGranted && usageGranted;
+
     return Column(
       children: [
-        _SetupHeader(step: 2, onBack: onBack),
+        const _SetupHeader(step: 2, onBack: null),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
@@ -420,23 +647,33 @@ class _PermissionsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 22),
-                const _PermissionRow(
+                _PermissionRow(
                   icon: Icons.smartphone,
                   title: 'Screen monitoring',
                   description:
                       'Helps spot content that may not be safe for you.',
-                  status: 'Needed',
-                  statusColor: Color(0xFFC15E14),
-                  statusBackground: Color(0xFFFCE8D8),
+                  status: accessibilityGranted ? 'Granted' : 'Needed',
+                  statusColor: accessibilityGranted
+                      ? const Color(0xFF1D9E75)
+                      : const Color(0xFFC15E14),
+                  statusBackground: accessibilityGranted
+                      ? const Color(0xFFD7F2E5)
+                      : const Color(0xFFFCE8D8),
+                  onTap: onOpenAccessibility,
                 ),
                 const SizedBox(height: 10),
-                const _PermissionRow(
-                  icon: Icons.wifi,
-                  title: 'Device connection',
-                  description: 'Keeps your parent updated that your device is protected.',
-                  status: 'Ready',
-                  statusColor: Color(0xFF1D9E75),
-                  statusBackground: Color(0xFFD7F2E5),
+                _PermissionRow(
+                  icon: Icons.schedule,
+                  title: 'App limits',
+                  description: 'Helps apply the app schedules and limits your parent sets.',
+                  status: usageGranted ? 'Granted' : 'Needed',
+                  statusColor: usageGranted
+                      ? const Color(0xFF1D9E75)
+                      : const Color(0xFFC15E14),
+                  statusBackground: usageGranted
+                      ? const Color(0xFFD7F2E5)
+                      : const Color(0xFFFCE8D8),
+                  onTap: onOpenUsage,
                 ),
                 const SizedBox(height: 14),
                 Container(
@@ -468,8 +705,27 @@ class _PermissionsScreen extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                _PrimaryButton(label: 'Allow permissions', onPressed: onNext),
-                const SizedBox(height: 16),
+                _PrimaryButton(
+                  label: accessibilityGranted
+                      ? usageGranted
+                            ? 'Continue'
+                            : 'Allow usage access'
+                      : 'Enable screen monitoring',
+                  onPressed: onContinue,
+                ),
+                if (!allGranted)
+                  TextButton(
+                    onPressed: onSkip,
+                    child: const Text(
+                      'Not now',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF777483),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
                 const _StepDots(activeStep: 2),
               ],
             ),
@@ -481,8 +737,14 @@ class _PermissionsScreen extends StatelessWidget {
 }
 
 class _CompleteScreen extends StatelessWidget {
-  const _CompleteScreen({required this.onComplete});
+  const _CompleteScreen({
+    required this.deviceName,
+    required this.ready,
+    required this.onComplete,
+  });
 
+  final String deviceName;
+  final bool ready;
   final VoidCallback onComplete;
 
   @override
@@ -504,7 +766,7 @@ class _CompleteScreen extends StatelessWidget {
           const BrandLogo(size: BrandLogoSize.small),
           const SizedBox(height: 10),
           const Text(
-            'GuardianLens is ready',
+            'GuardianLens is connected',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
@@ -512,9 +774,9 @@ class _CompleteScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            "You're all set, ${child.name}!",
-            style: const TextStyle(
+          const Text(
+            "You're all set!",
+            style: TextStyle(
               fontSize: 27,
               fontWeight: FontWeight.w600,
               letterSpacing: -0.05,
@@ -522,9 +784,11 @@ class _CompleteScreen extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Your device is connected and GuardianLens is now quietly looking out for you.',
-            style: TextStyle(
+          Text(
+            ready
+                ? 'Your device is connected and GuardianLens is now quietly looking out for you.'
+                : 'Your device is connected. Allow monitoring in Android settings to finish protecting this device.',
+            style: const TextStyle(
               fontSize: 14,
               color: Color(0xFF777483),
               height: 1.6,
@@ -562,16 +826,16 @@ class _CompleteScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            child.deviceName,
+                            deviceName,
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            'Connected to ${child.parentName}',
-                            style: const TextStyle(
+                          const Text(
+                            'Connected to your parent',
+                            style: TextStyle(
                               fontSize: 11,
                               color: Color(0xFF777483),
                             ),
@@ -579,10 +843,12 @@ class _CompleteScreen extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const Icon(
-                      Icons.verified_user,
+                    Icon(
+                      ready ? Icons.verified_user : Icons.link,
                       size: 19,
-                      color: Color(0xFF1D9E75),
+                      color: ready
+                          ? const Color(0xFF1D9E75)
+                          : const Color(0xFF378ADD),
                     ),
                   ],
                 ),
@@ -594,19 +860,33 @@ class _CompleteScreen extends StatelessWidget {
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE7F5EE),
+                    color: ready
+                        ? const Color(0xFFE7F5EE)
+                        : const Color(0xFFFCE8D8),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.wifi, size: 14, color: Color(0xFF1D9E75)),
-                      SizedBox(width: 8),
-                      Text(
-                        'Protection is active',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1D9E75),
+                      Icon(
+                        ready ? Icons.wifi : Icons.error_outline,
+                        size: 14,
+                        color: ready
+                            ? const Color(0xFF1D9E75)
+                            : const Color(0xFFC15E14),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          ready
+                              ? 'Protection is active'
+                              : 'Permission still needed',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: ready
+                                ? const Color(0xFF1D9E75)
+                                : const Color(0xFFC15E14),
+                          ),
                         ),
                       ),
                     ],
@@ -618,7 +898,7 @@ class _CompleteScreen extends StatelessWidget {
           const Spacer(),
           const _StepDots(activeStep: 3),
           const SizedBox(height: 20),
-          _PrimaryButton(label: 'Go to my Home', onPressed: onComplete),
+          _PrimaryButton(label: 'Continue', onPressed: onComplete),
         ],
       ),
     );
@@ -629,7 +909,7 @@ class _SetupHeader extends StatelessWidget {
   const _SetupHeader({required this.step, required this.onBack});
 
   final int step;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -637,23 +917,26 @@ class _SetupHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
       child: Row(
         children: [
-          Material(
-            color: const Color(0xFFF0EEF7),
-            shape: const CircleBorder(),
-            child: InkWell(
-              onTap: onBack,
-              customBorder: const CircleBorder(),
-              child: const SizedBox(
-                width: 36,
-                height: 36,
-                child: Icon(
-                  Icons.arrow_back,
-                  size: 18,
-                  color: Color(0xFF777483),
+          if (onBack != null)
+            Material(
+              color: const Color(0xFFF0EEF7),
+              shape: const CircleBorder(),
+              child: InkWell(
+                onTap: onBack,
+                customBorder: const CircleBorder(),
+                child: const SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Icon(
+                    Icons.arrow_back,
+                    size: 18,
+                    color: Color(0xFF777483),
+                  ),
                 ),
               ),
-            ),
-          ),
+            )
+          else
+            const SizedBox(width: 36),
           const Spacer(),
           Text(
             'Step $step of 3',
@@ -703,6 +986,7 @@ class _PermissionRow extends StatelessWidget {
     required this.status,
     required this.statusColor,
     required this.statusBackground,
+    this.onTap,
   });
 
   final IconData icon;
@@ -711,66 +995,74 @@ class _PermissionRow extends StatelessWidget {
   final String status;
   final Color statusColor;
   final Color statusBackground;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: const Color(0xFFECEAF2)),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SetupIcon(
-            background: const Color(0xFFE8F2FC),
-            foreground: const Color(0xFF378ADD),
-            icon: icon,
-            size: 40,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: const Color(0xFFECEAF2)),
+            borderRadius: BorderRadius.circular(12),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF777483),
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: statusBackground,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              status,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: statusColor,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SetupIcon(
+                background: const Color(0xFFE8F2FC),
+                foreground: const Color(0xFF378ADD),
+                icon: icon,
+                size: 40,
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      description,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF777483),
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusBackground,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  status,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -830,10 +1122,15 @@ class _StepDots extends StatelessWidget {
 }
 
 class _PrimaryButton extends StatelessWidget {
-  const _PrimaryButton({required this.label, required this.onPressed});
+  const _PrimaryButton({
+    required this.label,
+    required this.onPressed,
+    this.loading = false,
+  });
 
   final String label;
   final VoidCallback? onPressed;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -850,18 +1147,32 @@ class _PrimaryButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(width: 6),
-            const Icon(Icons.chevron_right, size: 17),
-          ],
-        ),
+        child: loading
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: Colors.white,
+                ),
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.chevron_right, size: 17),
+                ],
+              ),
       ),
     );
   }
@@ -878,7 +1189,7 @@ class _OrDivider extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Text(
-            'or enter a code',
+            'enter it below',
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w600,
@@ -888,6 +1199,21 @@ class _OrDivider extends StatelessWidget {
         ),
         const Expanded(child: Divider(color: Color(0xFFECEAF2))),
       ],
+    );
+  }
+}
+
+/// Keeps pairing code input upper-case without fighting the cursor position.
+class _UpperCaseTextFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return newValue.copyWith(
+      text: newValue.text.toUpperCase(),
+      selection: newValue.selection,
+      composing: TextRange.empty,
     );
   }
 }
