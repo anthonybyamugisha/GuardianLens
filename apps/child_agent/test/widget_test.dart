@@ -53,7 +53,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('Your parent controls which alerts'),
+      find.textContaining('When GuardianLens flags something'),
       findsOneWidget,
     );
     expect(find.widgetWithText(TextButton, 'Got it'), findsOneWidget);

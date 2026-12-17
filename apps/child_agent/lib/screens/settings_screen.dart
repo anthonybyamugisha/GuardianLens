@@ -90,38 +90,6 @@ class SettingsScreen extends StatelessWidget {
                 title: 'Why monitoring is active',
                 description: 'Your parent turned on GuardianLens to help keep your time online safe and positive. Only they can change these settings.',
               ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0EEF7),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.verified_user_outlined,
-                      size: 16,
-                      color: Color(0xFF1D9E75),
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Monitoring permission',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    _StatusPill(
-                      label: 'Granted',
-                      foreground: Color(0xFF1D9E75),
-                      background: Color(0xFFD7F2E5),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
         ),
@@ -135,38 +103,24 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
         CardWidget(
-          child: Column(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _SupportRow(
-                icon: Icons.mail_outline,
-                label: 'Email us: support@guardianlens.example',
+              const Icon(
+                Icons.help_outline,
+                size: 14,
+                color: Color(0xFF8D8A99),
               ),
-              const SizedBox(height: 14),
-              const _SupportRow(
-                icon: Icons.chat_bubble_outline,
-                label: 'Visit the help center',
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.help_outline,
-                    size: 14,
-                    color: Color(0xFF8D8A99),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Something urgent? Talk to a parent or another adult you trust first.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    height: 1.5,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Something urgent? Talk to a parent or another adult you trust first.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        height: 1.5,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           ),
@@ -186,9 +140,8 @@ class SettingsScreen extends StatelessWidget {
                   context,
                   title: 'Notifications',
                   message:
-                      'Your parent controls which alerts are enabled. '
-                      'When something is flagged, you will see a warning on this '
-                      'device right away.',
+                      'When GuardianLens flags something on this device, you '
+                      'will see a warning right away.',
                 ),
               ),
               const Divider(height: 1),
@@ -207,9 +160,9 @@ class SettingsScreen extends StatelessWidget {
                   context,
                   title: 'Safety & Privacy',
                   message:
-                      'Frames are classified on this device. Only frames '
-                      'found to be unsafe are sent to your parent — never audio '
-                      'or continuous video.',
+                      'Frames are checked on this device. If something is '
+                      'flagged, GuardianLens sends your parent a short safety '
+                      'report — never your screen, messages, or audio.',
                 ),
               ),
               const Divider(height: 1),
@@ -243,37 +196,6 @@ class _SectionHeader extends StatelessWidget {
     return Text(
       title,
       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-    );
-  }
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.label,
-    required this.foreground,
-    required this.background,
-  });
-
-  final String label;
-  final Color foreground;
-  final Color background;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          color: foreground,
-        ),
-      ),
     );
   }
 }
@@ -422,30 +344,6 @@ class _FaqItemState extends State<_FaqItem> {
             ),
         ],
       ),
-    );
-  }
-}
-
-class _SupportRow extends StatelessWidget {
-  const _SupportRow({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 15, color: const Color(0xFF378ADD)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-        ),
-        const Icon(Icons.chevron_right, size: 15, color: Color(0xFFC2BFCD)),
-      ],
     );
   }
 }
