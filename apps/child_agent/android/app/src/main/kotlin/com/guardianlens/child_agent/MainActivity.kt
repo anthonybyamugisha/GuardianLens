@@ -78,6 +78,18 @@ class MainActivity : FlutterActivity() {
                         GuardianLensMonitorService.refreshFromUi()
                         result.success(true)
                     }
+                    "loadAppUsage" ->
+                        result.success(NativeMonitorStore(this).loadUsageRaw())
+                    "saveAppUsage" -> {
+                        NativeMonitorStore(this).saveUsageRaw(
+                            call.argument<String>("raw") ?: "",
+                        )
+                        result.success(true)
+                    }
+                    "clearAppUsage" -> {
+                        NativeMonitorStore(this).saveUsageRaw("")
+                        result.success(true)
+                    }
                     "stop" -> {
                         stopService(Intent(this, ScreenCaptureService::class.java))
                         result.success(true)

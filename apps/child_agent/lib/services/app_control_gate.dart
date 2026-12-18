@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/monitoring_rule.dart';
+import 'screen_capture.dart';
 
 /// Result of checking a rule's per-app schedule and daily limits.
 class AppControlDecision {
@@ -20,13 +21,11 @@ class AppControlGate {
 
   final String storageKey;
 
-  Future<Map<String, Map<String, int>>> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(storageKey);
+  Map<String, Map<String, int>> _parse(String? raw) {
     if (raw == null || raw.isEmpty) return <String, Map<String, int>>{};
 
     // Saved as `day|package=seconds` so the format stays readable and needs no
-    // extra dependency.
+    // extra dependency. The native monitor uses the same format.
     final days = <String, Map<String, int>>{};
     for (final entry in raw.split(';')) {
       if (entry.isEmpty) continue;
@@ -43,8 +42,14 @@ class AppControlGate {
     return days;
   }
 
-  Future<void> _save(Map<String, Map<String, int>> days) async {
+  Future<Map<String, Map<String, int>>> _load() async {
+    final nativeRaw = await const ScreenCapture().loadUsageRaw();
+    if (nativeRaw != null) return _parse(nativeRaw);
     final prefs = await SharedPreferences.getInstance();
+    return _parse(prefs.getString(storageKey));
+  }
+
+  Future<void> _save(Map<String, Map<String, int>> days) async {
     final entries = <String>[];
     for (final day in days.keys.toList()..sort()) {
       for (final package in days[day]!.keys.toList()..sort()) {
@@ -52,11 +57,14 @@ class AppControlGate {
         if (seconds > 0) entries.add('$day|$package=$seconds');
       }
     }
-    if (entries.isEmpty) {
+    final raw = entries.join(';');
+    if (await const ScreenCapture().saveUsageRaw(raw)) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (raw.isEmpty) {
       await prefs.remove(storageKey);
-      return;
+    } else {
+      await prefs.setString(storageKey, raw);
     }
-    await prefs.setString(storageKey, entries.join(';'));
   }
 
   static String _dayKey(DateTime date) =>
@@ -144,6 +152,7 @@ class AppControlGate {
   }
 
   Future<void> clear() async {
+    if (await const ScreenCapture().clearUsageRaw()) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(storageKey);
   }

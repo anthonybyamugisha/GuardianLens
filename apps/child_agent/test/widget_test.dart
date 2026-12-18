@@ -180,6 +180,72 @@ void main() {
     expect(find.textContaining('pauses after 1 hour a day'), findsOneWidget);
   });
 
+  testWidgets('settings screen skips heartbeat while parent paused monitoring', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final paths = <String>[];
+    final mock = MockClient((request) async {
+      paths.add('${request.method} ${request.url.path}');
+      if (request.url.path == '/api/device/profile/') {
+        return http.Response(
+          jsonEncode({
+            'id': 4,
+            'name': 'Backend phone',
+            'platform': 'android',
+            'monitoring_enabled': false,
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/api/device/rule/') {
+        return http.Response(
+          jsonEncode({
+            'sensitivity': 'standard',
+            'sample_interval_seconds': 7,
+            'monitored_packages': <String>[],
+            'version': 2,
+            'acknowledged_version': 2,
+            'needs_acknowledgement': false,
+            'monitoring_enabled': false,
+          }),
+          200,
+        );
+      }
+      return http.Response(jsonEncode({'status': 'ok'}), 200);
+    });
+    final api = ChildApiClient(
+      client: mock,
+      baseUrl: 'http://test.local',
+      credential: '4.device-secret',
+    );
+    const session = DeviceSession(
+      deviceId: 4,
+      deviceName: 'Local phone',
+      platform: 'android',
+      credential: '4.device-secret',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SettingsScreen(api: api, session: session),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(paths, contains('GET /api/device/profile/'));
+    expect(paths, contains('GET /api/device/rule/'));
+    expect(paths, isNot(contains('POST /api/device/heartbeat/')));
+    expect(find.text('Connected to your parent'), findsOneWidget);
+  });
+
   testWidgets('settings screen expands FAQ answers', (
     WidgetTester tester,
   ) async {

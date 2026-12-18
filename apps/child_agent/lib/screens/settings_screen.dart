@@ -71,11 +71,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     try {
-      // Opening settings is also a sign of life for the parent's dashboard.
-      await api.sendHeartbeat();
       final profile = await api.fetchProfile();
       final rule = await api.fetchRule();
       await _ruleCache.save(rule.toJson());
+      // Opening settings is a sign of life only while the parent has
+      // monitoring turned on. A schedule pause is still an alive device and
+      // reports a heartbeat so it does not trigger a false stopped alert.
+      if (!rule.isPaused) {
+        await api.sendHeartbeat();
+      }
       if (!mounted) return;
       setState(() {
         _profile = profile;
