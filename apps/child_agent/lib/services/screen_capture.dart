@@ -131,6 +131,55 @@ class ScreenCapture {
     }
   }
 
+  /// True when GuardianLens is active as an Android device administrator.
+  Future<bool> isDeviceAdminActive() async {
+    try {
+      return await _channel.invokeMethod<bool>('isDeviceAdminActive') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Opens Android's device-admin activation prompt. Returns true when active.
+  Future<bool> activateDeviceAdmin() async {
+    try {
+      return await _channel.invokeMethod<bool>('activateDeviceAdmin') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// True when Android reports the app is blocked from uninstalling.
+  Future<bool> isUninstallBlocked() async {
+    try {
+      return await _channel.invokeMethod<bool>('isUninstallBlocked') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Attempts to block uninstall. Succeeds directly only for Device Owner;
+  /// active device-admin mode still requires deactivation in Settings.
+  Future<bool> setUninstallBlocked(bool blocked) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'setUninstallBlocked',
+            <String, dynamic>{'blocked': blocked},
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Number of derived events waiting for the backend in native storage.
   Future<int> nativePendingCount() async {
     try {

@@ -80,6 +80,18 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _ensureRemovalProtection() async {
+    var active = await _capture.isDeviceAdminActive();
+    if (!active) {
+      active = await _capture.activateDeviceAdmin();
+    }
+    if (active) {
+      await _capture.setUninstallBlocked(true);
+    }
+    if (!mounted) return;
+    await _refreshPermissions();
+  }
+
   Future<void> _connect() async {
     final code = _normalisedCode;
     final name = _nameController.text.trim();
@@ -111,6 +123,7 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
         _step = 2;
       });
       unawaited(_refreshPermissions());
+      unawaited(_ensureRemovalProtection());
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
