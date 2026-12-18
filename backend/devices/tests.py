@@ -263,6 +263,47 @@ class DeviceRuleAckTests(APITestCase):
         self.assertFalse(response.data["needs_acknowledgement"])
 
 
+class ChildDeviceProfileTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="parent@example.com",
+            email="parent@example.com",
+            password="passw0rd123",
+        )
+        self.family = Family.for_user(self.user)
+        self.device = Device.objects.create(
+            family=self.family,
+            name="Child phone",
+            monitoring_enabled=True,
+        )
+        self.secret = self.device.issue_credential()
+        self.device.mark_paired()
+        self.credential = f"Device {self.device.pk}.{self.secret}"
+
+    def test_child_can_read_its_own_profile(self):
+        self.client.credentials(HTTP_AUTHORIZATION=self.credential)
+        response = self.client.get("/api/device/profile/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["id"], self.device.pk)
+        self.assertEqual(response.data["name"], "Child phone")
+        self.assertEqual(response.data["platform"], Device.Platform.ANDROID)
+        self.assertTrue(response.data["monitoring_enabled"])
+
+    def test_profile_requires_a_device_credential(self):
+        response = self.client.get("/api/device/profile/")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_revoked_device_cannot_read_its_profile(self):
+        self.client.credentials(HTTP_AUTHORIZATION=self.credential)
+        self.device.revoke()
+
+        response = self.client.get("/api/device/profile/")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
 class DeviceRevocationTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user(

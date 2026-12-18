@@ -1,6 +1,7 @@
 from django.urls import path
 
 from devices.views import (
+    ChildDeviceProfileView,
     DeviceDetailView,
     DeviceListView,
     DeviceMonitoringToggleView,
@@ -8,6 +9,11 @@ from devices.views import (
 )
 
 urlpatterns = [
+    path(
+        "device/profile/",
+        ChildDeviceProfileView.as_view(),
+        name="child-device-profile",
+    ),
     path("devices/", DeviceListView.as_view(), name="device-list"),
     path(
         "devices/monitoring/",
