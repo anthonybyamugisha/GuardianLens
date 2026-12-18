@@ -51,12 +51,16 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Connect my device'));
+    expect(find.text('Set up child\u2019s phone'), findsOneWidget);
+    expect(find.textContaining('your parent'), findsNothing);
+
+    await tester.tap(find.text('Set up child\u2019s phone'));
     await tester.pumpAndSettle();
 
     // Pairing step offers an explicit QR action and manual entry, with no
-    // decorative QR tile.
-    expect(find.text('Pair with your parent'), findsOneWidget);
+    // decorative QR tile, and speaks to the parent setting up the phone.
+    expect(find.text('Pair your child\u2019s phone'), findsOneWidget);
+    expect(find.textContaining('your parent'), findsNothing);
     expect(find.byKey(const Key('setup-scan-qr')), findsOneWidget);
     expect(find.text('Scan QR Code'), findsOneWidget);
     expect(find.byIcon(Icons.qr_code_2), findsNothing);
@@ -76,14 +80,18 @@ void main() {
     await tester.tap(continueButton);
     await tester.pumpAndSettle();
 
-    // Child name is a separate step and uses child-focused wording.
+    // Child name is a separate step and uses parent-facing wording.
     expect(find.text('Set Child name'), findsOneWidget);
     expect(find.text('Child name'), findsOneWidget);
     expect(find.text('Device name'), findsNothing);
+    expect(find.textContaining('your parent'), findsNothing);
     expect(find.byKey(const Key('setup-paired-code')), findsOneWidget);
     expect(find.text('GL-4829-ABCD'), findsOneWidget);
 
-    final connectButton = find.widgetWithText(ElevatedButton, 'Connect child');
+    final connectButton = find.widgetWithText(
+      ElevatedButton,
+      'Connect child\u2019s phone',
+    );
     expect(tester.widget<ElevatedButton>(connectButton).onPressed, isNull);
 
     await tester.enterText(
@@ -100,6 +108,7 @@ void main() {
     expect(jsonDecode(captured.body)['name'], 'Alex');
     expect(api.credential, '4.device-secret');
     expect(find.text('A few permissions'), findsOneWidget);
+    expect(find.textContaining('your parent'), findsNothing);
 
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
@@ -127,7 +136,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Connect my device'));
+    await tester.tap(find.text('Set up child\u2019s phone'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('setup-pairing-code')),
@@ -141,7 +150,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
 
-    expect(find.text('Pair with your parent'), findsOneWidget);
+    expect(find.text('Pair your child\u2019s phone'), findsOneWidget);
     final field = tester.widget<TextField>(
       find.byKey(const Key('setup-pairing-code')),
     );

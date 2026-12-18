@@ -17,7 +17,7 @@ class QrScannerScreen extends StatefulWidget {
 
 class _QrScannerScreenState extends State<QrScannerScreen> {
   static const _invalidMessage =
-      'That QR code is not a GuardianLens pairing code. Try the code in your parent\'s app.';
+      'That QR code is not a GuardianLens pairing code. Try the code shown in the GuardianLens parent app.';
 
   bool _handled = false;
   String? _message;
@@ -97,7 +97,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Scan parent\'s QR code'),
+        title: const Text('Scan pairing QR code'),
       ),
       body: Stack(
         fit: StackFit.expand,
@@ -167,7 +167,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                     const SizedBox(height: 12),
                   ],
                   const Text(
-                    'Point your camera at the QR code shown in your parent\'s app.',
+                    'Point the camera at the QR code shown on your own phone.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.white,

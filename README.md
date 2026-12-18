@@ -82,7 +82,7 @@ The system is designed around four principles:
 
 ### Child Agent
 
-- Onboarding and pairing using **QR scan or manual code entry**.
+- Parent-led onboarding and pairing using **QR scan or manual code entry**.
 - Android permission flow for screen capture, Usage Access, Accessibility Service and removal protection.
 - Native `AccessibilityService` monitor that continues operating when the Flutter activity is closed.
 - Periodic screen sampling in parent-selected applications only.
@@ -163,8 +163,8 @@ flowchart LR
 
 1. A parent registers or logs in to the parent application.
 2. The parent adds a child profile and starts pairing to generate a short-lived `GL-XXXX-XXXX` code and QR payload.
-3. On the child's phone, the child agent scans the QR code or enters the code manually and redeems it for a device credential.
-4. The child grants the required permissions and enables removal protection.
+3. The parent sets up the child's phone with the child agent, scanning the QR code or entering the code manually to redeem a device credential.
+4. The parent grants the required permissions, enables removal protection, and then hands the phone to the child.
 5. The parent selects monitored applications, sensitivity, sample interval, allowed windows and daily limits.
 6. The child agent fetches the versioned monitoring rule, acknowledges it and begins authorised sampling.
 7. Each sampled frame is classified locally. A flagged frame triggers the child warning and creates a minimal event.
@@ -295,14 +295,15 @@ flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
 
-On a physical Android device, use the host machine's LAN address. During onboarding, the child must:
+On a physical Android device, use the host machine's LAN address. GuardianLens onboarding is completed by the parent on the child's phone before handing it over. During onboarding, the parent should:
 
-1. Pair using the parent's QR code or manual `GL-XXXX-XXXX` code.
-2. Grant screen-capture consent.
-3. Enable **Usage Access** so the agent can identify the foreground application.
-4. Enable the **GuardianLens Accessibility Service** for background monitoring.
-5. Allow notifications so the capture monitor can show its persistent indicator.
-6. Enable **Removal protection** when prompted.
+1. Show the pairing QR code or manual `GL-XXXX-XXXX` code in the GuardianLens parent app, then scan it or enter it on the child's phone.
+2. Set the child's name so it is easy to recognise in the parent app.
+3. Grant screen-capture consent.
+4. Enable **Usage Access** so the agent can identify the foreground application.
+5. Enable the **GuardianLens Accessibility Service** for background monitoring.
+6. Allow notifications so the capture monitor can show its persistent indicator.
+7. Enable **Removal protection** when prompted.
 
 For full uninstall blocking, the device can be provisioned as **Device Owner** before first account setup (typically on a dedicated device), after which the app calls `DevicePolicyManager.setUninstallBlocked`. With Device Admin alone, the child must deactivate device administration in Android Settings before a normal uninstall.
 

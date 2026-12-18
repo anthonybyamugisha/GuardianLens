@@ -281,7 +281,7 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
         );
       case 4:
         return _CompleteScreen(
-          deviceName: _pairedSession?.deviceName ?? 'This device',
+          deviceName: _pairedSession?.deviceName ?? 'Your child\u2019s phone',
           ready: _accessibilityGranted,
           onComplete: widget.onComplete,
         );
@@ -325,7 +325,7 @@ class _WelcomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           const Text(
-            'A little more peace of mind while you explore, play, and connect online.',
+            'A little more peace of mind while your child explores, plays, and connects online.',
             style: TextStyle(
               fontSize: 14,
               color: Color(0xFF777483),
@@ -363,7 +363,7 @@ class _WelcomeScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Your safety companion',
+                        'Your child\u2019s safety companion',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -371,7 +371,7 @@ class _WelcomeScreen extends StatelessWidget {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'GuardianLens helps your parent look out for risky content without reading your private conversations or saving your screen.',
+                        'GuardianLens helps you look out for risky content on your child\u2019s phone without reading private conversations or saving their screen.',
                         style: TextStyle(
                           fontSize: 11,
                           color: Color(0xFF777483),
@@ -387,10 +387,10 @@ class _WelcomeScreen extends StatelessWidget {
           const Spacer(),
           const _StepDots(activeStep: 0),
           const SizedBox(height: 20),
-          _PrimaryButton(label: 'Connect my device', onPressed: onNext),
+          _PrimaryButton(label: 'Set up child\u2019s phone', onPressed: onNext),
           const SizedBox(height: 12),
           const Text(
-            'Your parent will give you a one-time code to get started.',
+            'Open GuardianLens on your own phone to get a one-time pairing code.',
             style: TextStyle(
               fontSize: 10,
               color: Color(0xFF8D8A99),
@@ -433,7 +433,7 @@ class _PairingCodeScreen extends StatelessWidget {
                 const _BrandCaption(caption: 'GuardianLens'),
                 const SizedBox(height: 4),
                 const Text(
-                  'Pair with your parent',
+                  'Pair your child\u2019s phone',
                   style: TextStyle(
                     fontSize: 25,
                     fontWeight: FontWeight.w600,
@@ -442,7 +442,7 @@ class _PairingCodeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Ask your parent to open GuardianLens and show you the pairing QR code, or enter the code manually below.',
+                  'Open GuardianLens on your own phone and show the pairing QR code, or enter the code manually below.',
                   style: TextStyle(
                     fontSize: 12,
                     color: Color(0xFF777483),
@@ -476,7 +476,7 @@ class _PairingCodeScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Center(
                   child: Text(
-                    'Point your camera at the QR code. The pairing code fills in automatically.',
+                    'Point the camera at the QR code shown on your own phone. The pairing code fills in automatically.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 10,
@@ -538,7 +538,7 @@ class _PairingCodeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'This code is only used once to connect your phone.',
+                  'This code is only used once to connect your child\u2019s phone.',
                   style: TextStyle(
                     fontSize: 10,
                     color: Color(0xFF8D8A99),
@@ -613,7 +613,7 @@ class _ChildNameScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Enter the name your parent knows you by. It will appear in their GuardianLens app.',
+                  'Enter the name you use for your child. It will appear in your GuardianLens app.',
                   style: TextStyle(
                     fontSize: 12,
                     color: Color(0xFF777483),
@@ -707,7 +707,7 @@ class _ChildNameScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'Use the name your child will recognise, like Alex or Aisha.',
+                  'Use the name you will easily recognise, like Alex or Aisha.',
                   style: TextStyle(
                     fontSize: 10,
                     color: Color(0xFF8D8A99),
@@ -725,7 +725,7 @@ class _ChildNameScreen extends StatelessWidget {
                     final canConnect =
                         !busy && nameController.text.trim().isNotEmpty;
                     return _PrimaryButton(
-                      label: 'Connect child',
+                      label: 'Connect child\u2019s phone',
                       loading: busy,
                       onPressed: canConnect ? onConnect : null,
                     );
@@ -815,7 +815,7 @@ class _PermissionsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'GuardianLens needs these permissions to notice risky content and keep your protection running.',
+                  'GuardianLens needs these permissions to notice risky content and keep monitoring active on your child\u2019s phone.',
                   style: TextStyle(
                     fontSize: 12,
                     color: Color(0xFF777483),
@@ -827,7 +827,7 @@ class _PermissionsScreen extends StatelessWidget {
                   icon: Icons.smartphone,
                   title: 'Screen monitoring',
                   description:
-                      'Helps spot content that may not be safe for you.',
+                      'Helps spot content that may not be safe for your child.',
                   status: accessibilityGranted ? 'Granted' : 'Needed',
                   statusColor: accessibilityGranted
                       ? const Color(0xFF1D9E75)
@@ -841,7 +841,8 @@ class _PermissionsScreen extends StatelessWidget {
                 _PermissionRow(
                   icon: Icons.schedule,
                   title: 'App limits',
-                  description: 'Helps apply the app schedules and limits your parent sets.',
+                  description:
+                      'Helps apply the app schedules and limits you set in GuardianLens.',
                   status: usageGranted ? 'Granted' : 'Needed',
                   statusColor: usageGranted
                       ? const Color(0xFF1D9E75)
@@ -869,7 +870,7 @@ class _PermissionsScreen extends StatelessWidget {
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Screen images stay on this device. They are not uploaded or shared with anyone.',
+                          'Screen images stay on this phone. They are not uploaded or shared with anyone.',
                           style: TextStyle(
                             fontSize: 11,
                             color: Color(0xFF777483),
@@ -962,8 +963,8 @@ class _CompleteScreen extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             ready
-                ? 'Your device is connected and GuardianLens is now quietly looking out for you.'
-                : 'Your device is connected. Allow monitoring in Android settings to finish protecting this device.',
+                ? 'Your child\u2019s phone is connected and GuardianLens is now quietly looking out for them.'
+                : 'Your child\u2019s phone is connected. Allow monitoring in Android settings to finish protecting it.',
             style: const TextStyle(
               fontSize: 14,
               color: Color(0xFF777483),
@@ -1010,7 +1011,7 @@ class _CompleteScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Connected to your parent',
+                            'Linked to your GuardianLens account',
                             style: TextStyle(
                               fontSize: 11,
                               color: Color(0xFF777483),
