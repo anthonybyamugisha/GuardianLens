@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,11 @@ import 'screens/moderation_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/setup_flow.dart';
 import 'services/api_client.dart';
+import 'services/app_control_gate.dart';
 import 'services/device_session.dart';
+import 'services/event_queue.dart';
+import 'services/rule_cache.dart';
+import 'services/screen_capture.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -71,11 +76,16 @@ class _ChildAppRootState extends State<ChildAppRoot> {
     _restore();
   }
 
-  void _onUnpaired() {
-    setState(() {
-      _session = null;
-      _api.credential = null;
-    });
+  Future<void> _onUnpaired() async {
+    // Leave nothing behind for the next child who pairs this installation.
+    await EventQueue().clear();
+    await RuleCache().clear();
+    await AppControlGate().clear();
+    await const ScreenCapture().clearMonitorData();
+    await DeviceSession.clearStored();
+    _api.credential = null;
+    if (!mounted) return;
+    setState(() => _session = null);
   }
 
   @override
@@ -89,7 +99,11 @@ class _ChildAppRootState extends State<ChildAppRoot> {
       return SetupFlow(api: _api, onComplete: _onCompleted);
     }
 
-    return ChildAppShell(api: _api, session: session, onUnpaired: _onUnpaired);
+    return ChildAppShell(
+      api: _api,
+      session: session,
+      onUnpaired: () => unawaited(_onUnpaired()),
+    );
   }
 }
 
@@ -122,7 +136,11 @@ class _ChildAppShellState extends State<ChildAppShell> {
           onUnpaired: widget.onUnpaired,
         );
       case 1:
-        return const SettingsScreen();
+        return SettingsScreen(
+          api: widget.api,
+          session: widget.session,
+          onUnpaired: widget.onUnpaired,
+        );
       default:
         return ModerationScreen(
           api: widget.api,

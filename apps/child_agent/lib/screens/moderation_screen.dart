@@ -50,12 +50,14 @@ class _ModerationScreenState extends State<ModerationScreen>
   Timer? _ruleTimer;
   Timer? _retryTimer;
   Timer? _controlTimer;
+  Timer? _heartbeatTimer;
 
   final EventQueue _eventQueue = EventQueue();
   final RuleCache _ruleCache = RuleCache();
   final AppControlGate _appControlGate = AppControlGate();
   bool _flushingEvents = false;
   bool _enforcingControls = false;
+  bool _unpairing = false;
 
   /// Last time sampled screen time was counted against the app controls.
   DateTime? _lastControlTick;
@@ -84,6 +86,7 @@ class _ModerationScreenState extends State<ModerationScreen>
     _ruleTimer?.cancel();
     _retryTimer?.cancel();
     _controlTimer?.cancel();
+    _heartbeatTimer?.cancel();
     _controller?.stop();
     _classifier?.dispose();
     super.dispose();
@@ -135,6 +138,12 @@ class _ModerationScreenState extends State<ModerationScreen>
         const Duration(seconds: 15),
         (_) => _enforceAppControls(),
       );
+      // The backend uses this to notice when protection stops running.
+      _heartbeatTimer ??= Timer.periodic(
+        const Duration(seconds: 60),
+        (_) => _sendHeartbeat(),
+      );
+      unawaited(_sendHeartbeat());
       unawaited(_flushEvents());
     } catch (error) {
       if (!mounted) return;
@@ -167,6 +176,7 @@ class _ModerationScreenState extends State<ModerationScreen>
       });
       await _enforceAppControls();
       if (!mounted) return;
+      unawaited(_sendHeartbeat());
 
       if (rule.needsAcknowledgement) {
         try {
@@ -391,9 +401,27 @@ class _ModerationScreenState extends State<ModerationScreen>
     }
   }
 
+  /// Reports to the backend that protection is alive on this device.
+  Future<void> _sendHeartbeat() async {
+    final rule = _rule;
+    if (rule == null || rule.isPaused || _controlBlocked || !_monitoring) {
+      return;
+    }
+    try {
+      await widget.api.sendHeartbeat();
+    } on ApiException catch (error) {
+      if (error.isUnauthorized) await _handleUnpaired();
+    } catch (_) {
+      // Offline heartbeats are retried on the next timer tick.
+    }
+  }
+
   Future<void> _handleUnpaired() async {
+    if (_unpairing) return;
+    _unpairing = true;
     // Never leave queued events, app usage or a stale rule behind for another
     // child who pairs this device later.
+    _heartbeatTimer?.cancel();
     _controlTimer?.cancel();
     await _eventQueue.clear();
     await _ruleCache.clear();
