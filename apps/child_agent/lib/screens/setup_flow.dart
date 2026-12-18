@@ -8,6 +8,7 @@ import '../services/api_client.dart';
 import '../services/device_session.dart';
 import '../services/screen_capture.dart';
 import '../widgets/brand_logo.dart';
+import 'qr_scanner_screen.dart';
 
 /// Real onboarding shell for an unpaired child device:
 /// welcome, pairing, Android permissions, and completion.
@@ -125,6 +126,18 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _scanQrCode() async {
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QrScannerScreen()),
+    );
+    if (!mounted || code == null) return;
+    _codeController.value = TextEditingValue(
+      text: code,
+      selection: TextSelection.collapsed(offset: code.length),
+    );
+    setState(() => _error = null);
+  }
+
   Future<void> _openAccessibility() async {
     await _capture.openAccessibilitySettings();
     if (mounted) {
@@ -207,6 +220,7 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
           busy: _isConnecting,
           error: _error,
           onConnect: _connect,
+          onScanQr: _scanQrCode,
           onBack: () => _goToStep(0),
         );
       case 2:
@@ -350,6 +364,7 @@ class _PairDeviceScreen extends StatelessWidget {
     required this.busy,
     required this.error,
     required this.onConnect,
+    required this.onScanQr,
     required this.onBack,
   });
 
@@ -358,6 +373,7 @@ class _PairDeviceScreen extends StatelessWidget {
   final bool busy;
   final String? error;
   final VoidCallback onConnect;
+  final VoidCallback onScanQr;
   final VoidCallback onBack;
 
   @override
@@ -392,38 +408,52 @@ class _PairDeviceScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x0F373264),
-                          blurRadius: 24,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
+                  child: Semantics(
+                    button: true,
+                    label: 'Scan the QR code from the parent app',
                     child: Container(
-                      width: 142,
-                      height: 142,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF252523),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: 118,
-                          height: 118,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x0F373264),
+                            blurRadius: 24,
+                            offset: Offset(0, 8),
                           ),
-                          child: const Icon(
-                            Icons.qr_code_2,
-                            size: 92,
-                            color: Color(0xFF252523),
+                        ],
+                      ),
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const Key('setup-scan-qr'),
+                          onTap: onScanQr,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Container(
+                              width: 142,
+                              height: 142,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF252523),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Center(
+                                child: Container(
+                                  width: 118,
+                                  height: 118,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Icon(
+                                    Icons.qr_code_2,
+                                    size: 92,
+                                    color: Color(0xFF252523),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -433,7 +463,7 @@ class _PairDeviceScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Center(
                   child: Text(
-                    'The pairing code appears in your parent\'s app',
+                    'Tap the QR code to scan it with your camera',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w500,

@@ -43,6 +43,11 @@ void main() {
     await tester.tap(find.text('Connect my device'));
     await tester.pumpAndSettle();
     expect(find.text('Connect your device'), findsOneWidget);
+    expect(find.byKey(const Key('setup-scan-qr')), findsOneWidget);
+    expect(
+      find.text('Tap the QR code to scan it with your camera'),
+      findsOneWidget,
+    );
 
     final connectButton = find.widgetWithText(ElevatedButton, 'Connect device');
     expect(tester.widget<ElevatedButton>(connectButton).onPressed, isNull);
