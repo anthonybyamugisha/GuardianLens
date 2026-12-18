@@ -28,8 +28,6 @@ GuardianLens is an end-to-end parental-safety system made up of a Flutter parent
 - [Deployment](#deployment)
 - [Security and Privacy](#security-and-privacy)
 - [Current Limitations](#current-limitations)
-- [Documentation](#documentation)
-- [License](#license)
 
 ---
 
@@ -460,18 +458,3 @@ For production, set a strong `DJANGO_SECRET_KEY`, disable `DJANGO_DEBUG` and `DI
 - Removal protection through Device Admin prevents ordinary uninstall until the administrator is deactivated in Android Settings. Full uninstall blocking requires Device Owner provisioning.
 - Automatic restart after reboot relies on Android rebinding an enabled Accessibility Service and the app's boot receiver; some device manufacturers apply additional battery optimisations that may require user configuration.
 - SQLite is used for local development; production deployments should use PostgreSQL.
-- No open-source license file is currently included in this repository.
-
----
-
-## Documentation
-
-Additional project documentation, including design, implementation, testing, privacy and evaluation reports, is maintained in the `docs/` directory.
-
-The API contract is reflected in the backend URL configuration and in each mobile app's `lib/config/api_config.dart`.
-
----
-
-## License
-
-No license has been specified for this repository. Contact the project maintainers before redistributing or reusing the code.
