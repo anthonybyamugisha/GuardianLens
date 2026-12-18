@@ -136,6 +136,23 @@ void main() {
     expect(item.severity, Severity.high);
   });
 
+  test('alertItemFromApi labels monitoring-stopped alerts clearly', () {
+    final item = alertItemFromApi({
+      'id': 4,
+      'device_name': 'Alex phone',
+      'category': 'other',
+      'risk_level': 'high',
+      'decision_reason': 'manual',
+      'occurred_at': DateTime.now().toUtc().toIso8601String(),
+      'details': {'kind': 'monitoring_stopped'},
+    });
+
+    expect(item.isMonitoringStopped, isTrue);
+    expect(item.title, 'Monitoring Stopped');
+    expect(item.detail, contains('stopped sending check-ins'));
+    expect(item.severity, Severity.high);
+  });
+
   test('historyEntryFromApi keeps the alert link', () {
     final entry = historyEntryFromApi({
       'event_id': 'uuid-1',

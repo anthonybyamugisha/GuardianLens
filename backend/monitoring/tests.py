@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -210,6 +211,20 @@ class MonitoringRuleAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["acknowledged_version"], 1)
         self.assertFalse(response.data["needs_acknowledgement"])
+
+    def test_child_can_send_a_heartbeat(self):
+        self.as_child()
+        response = self.client.post("/api/device/heartbeat/", {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], "ok")
+        self.device.refresh_from_db()
+        self.assertIsNotNone(self.device.last_seen_at)
+
+    def test_heartbeat_requires_a_credential(self):
+        response = self.client.post("/api/device/heartbeat/", {}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_child_requires_a_credential(self):
         response = self.client.get("/api/device/rule/")

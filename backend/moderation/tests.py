@@ -208,6 +208,54 @@ class ModerationEventAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["count"], 0)
 
+    def test_event_with_mismatched_family_and_device_is_not_leaked(self):
+        other = User.objects.create_user(
+            username="other-device@example.com",
+            email="other-device@example.com",
+            password="passw0rd123",
+        )
+        other_device = Device.objects.create(
+            family=Family.for_user(other), name="Other phone"
+        )
+        ModerationEvent.objects.create(
+            device=other_device,
+            family=self.family,
+            category=ModerationEvent.Category.VIOLENCE,
+            risk_level=ModerationEvent.RiskLevel.HIGH,
+            decision_reason=ModerationEvent.DecisionReason.VISUAL,
+        )
+
+        response = self.client.get("/api/events/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 0)
+
+    def test_parent_with_multiple_children_sees_all_their_events(self):
+        second_device = Device.objects.create(
+            family=self.family, name="Second child phone"
+        )
+        ModerationEvent.objects.create(
+            device=self.device,
+            category=ModerationEvent.Category.TEXT,
+            risk_level=ModerationEvent.RiskLevel.LOW,
+            decision_reason=ModerationEvent.DecisionReason.TEXT,
+        )
+        ModerationEvent.objects.create(
+            device=second_device,
+            category=ModerationEvent.Category.VIOLENCE,
+            risk_level=ModerationEvent.RiskLevel.HIGH,
+            decision_reason=ModerationEvent.DecisionReason.VISUAL,
+        )
+
+        response = self.client.get("/api/events/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 2)
+        device_names = {
+            item["device_name"] for item in response.data["results"]
+        }
+        self.assertEqual(device_names, {self.device.name, second_device.name})
+
     def test_event_response_includes_alert_metadata(self):
         response = self.client.post(
             "/api/events/",

@@ -153,7 +153,7 @@ class _PairingScreenState extends State<PairingScreen> {
             ),
             SizedBox(height: 20),
             Text(
-              'Pair a new device',
+              'Add Child',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 27,
@@ -164,7 +164,7 @@ class _PairingScreenState extends State<PairingScreen> {
             ),
             SizedBox(height: 8),
             Text(
-              'Use this code on your child\u2019s device to connect it securely.',
+              'Use this code on your child\u2019s phone to connect it securely.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, height: 1.6, color: context.colors.textSecondary),
             ),
@@ -338,7 +338,7 @@ class _PairingScreenState extends State<PairingScreen> {
             ),
             SizedBox(height: 32),
             PrimaryButton(
-              label: 'I\u2019ve connected the device',
+              label: 'I\u2019ve connected my child\u2019s device',
               icon: Icons.check_circle_outline,
               onPressed: widget.onSuccess,
             ),

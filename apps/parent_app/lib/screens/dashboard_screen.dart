@@ -14,6 +14,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onAlerts,
     required this.onHistory,
     required this.onSettings,
+    this.onChildProfiles,
     this.deviceCount = 0,
     this.onlineDevices = 0,
     this.alertCount = 0,
@@ -28,6 +29,7 @@ class DashboardScreen extends StatefulWidget {
   final bool paired;
   final VoidCallback onAddDevice;
   final VoidCallback onDevices;
+  final VoidCallback? onChildProfiles;
   final VoidCallback onMonitoring;
   final VoidCallback onAlerts;
   final VoidCallback onHistory;
@@ -378,6 +380,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onExport: _showReportDialog,
                         onHistory: widget.onHistory,
                         onAlerts: widget.onAlerts,
+                        onAddAnotherChild: widget.onAddDevice,
+                        onChildren: widget.onDevices,
+                        onChildProfiles: widget.onChildProfiles,
                       ),
                     )
                   : _DashboardEmpty(onAddDevice: widget.onAddDevice),
@@ -543,7 +548,7 @@ class _DashboardEmpty extends StatelessWidget {
           ),
           SizedBox(height: 24),
           Text(
-            'No devices yet',
+            'No children yet',
             style: TextStyle(
               fontSize: 23,
               fontWeight: FontWeight.w600,
@@ -568,7 +573,7 @@ class _DashboardEmpty extends StatelessWidget {
               elevation: 0,
             ),
             icon: Icon(Icons.add, size: 17),
-            label: Text('Add a child device', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            label: Text('Add Child', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -586,6 +591,9 @@ class _DashboardData extends StatelessWidget {
     required this.onExport,
     required this.onHistory,
     required this.onAlerts,
+    required this.onAddAnotherChild,
+    required this.onChildren,
+    this.onChildProfiles,
     this.deviceName,
     this.deviceLastSeen,
   });
@@ -598,6 +606,9 @@ class _DashboardData extends StatelessWidget {
   final Future<void> Function() onExport;
   final VoidCallback onHistory;
   final VoidCallback onAlerts;
+  final VoidCallback onAddAnotherChild;
+  final VoidCallback onChildren;
+  final VoidCallback? onChildProfiles;
   final String? deviceName;
   final String? deviceLastSeen;
 
@@ -666,7 +677,7 @@ class _DashboardData extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '$deviceCount device${deviceCount == 1 ? '' : 's'} protected',
+                      '$deviceCount child${deviceCount == 1 ? '' : 'ren'} device${deviceCount == 1 ? '' : 's'} protected',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primaryBlue),
                     ),
                   ),
@@ -676,6 +687,49 @@ class _DashboardData extends StatelessWidget {
           ),
         ),
         SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: onAddAnotherChild,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryBlue,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  side: BorderSide(color: context.colors.blueChipBorder),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.person_add_alt_1_outlined, size: 17),
+                label: const Text(
+                  'Add Another Child',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (onChildProfiles != null)
+              OutlinedButton(
+                onPressed: onChildProfiles,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryBlue,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  side: BorderSide(color: context.colors.blueChipBorder),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text(
+                  'Profiles',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(

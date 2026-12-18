@@ -8,6 +8,7 @@ import '../services/api_client.dart';
 import '../services/device_session.dart';
 import '../services/screen_capture.dart';
 import '../widgets/brand_logo.dart';
+import 'qr_scanner_screen.dart';
 
 /// Real onboarding shell for an unpaired child device:
 /// welcome, pairing, Android permissions, and completion.
@@ -26,9 +27,7 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
 
   int _step = 0;
   final TextEditingController _codeController = TextEditingController();
-  final TextEditingController _nameController = TextEditingController(
-    text: 'My phone',
-  );
+  final TextEditingController _nameController = TextEditingController();
 
   bool _isConnecting = false;
   String? _error;
@@ -52,7 +51,7 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _step == 2) {
+    if (state == AppLifecycleState.resumed && _step == 3) {
       unawaited(_refreshPermissions());
     }
   }
@@ -60,9 +59,17 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
   String get _normalisedCode =>
       _codeController.text.replaceAll(RegExp('[^A-Za-z0-9]'), '').toUpperCase();
 
+  String get _formattedCode {
+    final code = _normalisedCode;
+    if (code.length == 10 && code.startsWith('GL')) {
+      return 'GL-${code.substring(2, 6)}-${code.substring(6)}';
+    }
+    return code;
+  }
+
   void _goToStep(int step) {
     setState(() => _step = step);
-    if (step == 2) {
+    if (step == 3) {
       unawaited(_refreshPermissions());
     }
   }
@@ -79,16 +86,30 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _ensureRemovalProtection() async {
+    var active = await _capture.isDeviceAdminActive();
+    if (!active) {
+      active = await _capture.activateDeviceAdmin();
+    }
+    if (active) {
+      await _capture.setUninstallBlocked(true);
+    }
+    if (!mounted) return;
+    await _refreshPermissions();
+  }
+
   Future<void> _connect() async {
     final code = _normalisedCode;
     final name = _nameController.text.trim();
 
     if (code.length < 8) {
-      setState(() => _error = 'Enter the full code from the parent app.');
+      setState(
+        () => _error = 'Scan or enter the full pairing code from the parent app.',
+      );
       return;
     }
     if (name.isEmpty) {
-      setState(() => _error = 'Give this device a name first.');
+      setState(() => _error = 'Enter your child\u2019s name first.');
       return;
     }
 
@@ -107,9 +128,10 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
       setState(() {
         _isConnecting = false;
         _pairedSession = session;
-        _step = 2;
+        _step = 3;
       });
       unawaited(_refreshPermissions());
+      unawaited(_ensureRemovalProtection());
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -123,6 +145,34 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
         _error = 'Could not connect right now. Please try again.';
       });
     }
+  }
+
+  Future<void> _scanQrCode() async {
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QrScannerScreen()),
+    );
+    if (!mounted || code == null) return;
+    _codeController.value = TextEditingValue(
+      text: code,
+      selection: TextSelection.collapsed(offset: code.length),
+    );
+    // The scanner only returns a validated pairing code, so continue straight
+    // to naming the child once the code has been auto-filled.
+    setState(() {
+      _error = null;
+      _step = 2;
+    });
+  }
+
+  void _continueFromCode() {
+    if (_normalisedCode.length < 8) {
+      setState(() => _error = 'Scan or enter the full code from the parent app.');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _step = 2;
+    });
   }
 
   Future<void> _openAccessibility() async {
@@ -148,7 +198,7 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
       unawaited(_openUsageAccess());
       return;
     }
-    _goToStep(3);
+    _goToStep(4);
   }
 
   @override
@@ -201,26 +251,37 @@ class _SetupFlowState extends State<SetupFlow> with WidgetsBindingObserver {
       case 0:
         return _WelcomeScreen(onNext: () => _goToStep(1));
       case 1:
-        return _PairDeviceScreen(
-          nameController: _nameController,
+        return _PairingCodeScreen(
           codeController: _codeController,
-          busy: _isConnecting,
           error: _error,
-          onConnect: _connect,
+          onContinue: _continueFromCode,
+          onScanQr: _scanQrCode,
           onBack: () => _goToStep(0),
         );
       case 2:
+        return _ChildNameScreen(
+          nameController: _nameController,
+          code: _formattedCode,
+          busy: _isConnecting,
+          error: _error,
+          onConnect: _connect,
+          onBack: () {
+            setState(() => _error = null);
+            _goToStep(1);
+          },
+        );
+      case 3:
         return _PermissionsScreen(
           accessibilityGranted: _accessibilityGranted,
           usageGranted: _usageGranted,
           onOpenAccessibility: _openAccessibility,
           onOpenUsage: _openUsageAccess,
           onContinue: _advanceFromPermissions,
-          onSkip: () => _goToStep(3),
+          onSkip: () => _goToStep(4),
         );
-      case 3:
+      case 4:
         return _CompleteScreen(
-          deviceName: _pairedSession?.deviceName ?? 'This device',
+          deviceName: _pairedSession?.deviceName ?? 'Your child\u2019s phone',
           ready: _accessibilityGranted,
           onComplete: widget.onComplete,
         );
@@ -264,7 +325,7 @@ class _WelcomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           const Text(
-            'A little more peace of mind while you explore, play, and connect online.',
+            'A little more peace of mind while your child explores, plays, and connects online.',
             style: TextStyle(
               fontSize: 14,
               color: Color(0xFF777483),
@@ -302,7 +363,7 @@ class _WelcomeScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Your safety companion',
+                        'Your child\u2019s safety companion',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -310,7 +371,7 @@ class _WelcomeScreen extends StatelessWidget {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'GuardianLens helps your parent look out for risky content without reading your private conversations or saving your screen.',
+                        'GuardianLens helps you look out for risky content on your child\u2019s phone without reading private conversations or saving their screen.',
                         style: TextStyle(
                           fontSize: 11,
                           color: Color(0xFF777483),
@@ -326,10 +387,10 @@ class _WelcomeScreen extends StatelessWidget {
           const Spacer(),
           const _StepDots(activeStep: 0),
           const SizedBox(height: 20),
-          _PrimaryButton(label: 'Connect my device', onPressed: onNext),
+          _PrimaryButton(label: 'Set up child\u2019s phone', onPressed: onNext),
           const SizedBox(height: 12),
           const Text(
-            'Your parent will give you a one-time code to get started.',
+            'Open GuardianLens on your own phone to get a one-time pairing code.',
             style: TextStyle(
               fontSize: 10,
               color: Color(0xFF8D8A99),
@@ -343,21 +404,19 @@ class _WelcomeScreen extends StatelessWidget {
   }
 }
 
-class _PairDeviceScreen extends StatelessWidget {
-  const _PairDeviceScreen({
-    required this.nameController,
+class _PairingCodeScreen extends StatelessWidget {
+  const _PairingCodeScreen({
     required this.codeController,
-    required this.busy,
     required this.error,
-    required this.onConnect,
+    required this.onContinue,
+    required this.onScanQr,
     required this.onBack,
   });
 
-  final TextEditingController nameController;
   final TextEditingController codeController;
-  final bool busy;
   final String? error;
-  final VoidCallback onConnect;
+  final VoidCallback onContinue;
+  final VoidCallback onScanQr;
   final VoidCallback onBack;
 
   @override
@@ -374,7 +433,7 @@ class _PairDeviceScreen extends StatelessWidget {
                 const _BrandCaption(caption: 'GuardianLens'),
                 const SizedBox(height: 4),
                 const Text(
-                  'Connect your device',
+                  'Pair your child\u2019s phone',
                   style: TextStyle(
                     fontSize: 25,
                     fontWeight: FontWeight.w600,
@@ -383,49 +442,33 @@ class _PairDeviceScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Ask your parent to open GuardianLens and show you the pairing code.',
+                  'Open GuardianLens on your own phone and show the pairing QR code, or enter the code manually below.',
                   style: TextStyle(
                     fontSize: 12,
                     color: Color(0xFF777483),
                     height: 1.6,
                   ),
                 ),
-                const SizedBox(height: 20),
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x0F373264),
-                          blurRadius: 24,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Container(
-                      width: 142,
-                      height: 142,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF252523),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    key: const Key('setup-scan-qr'),
+                    onPressed: onScanQr,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0757C9),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Center(
-                        child: Container(
-                          width: 118,
-                          height: 118,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.qr_code_2,
-                            size: 92,
-                            color: Color(0xFF252523),
-                          ),
-                        ),
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner, size: 20),
+                    label: const Text(
+                      'Scan QR Code',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
@@ -433,19 +476,20 @@ class _PairDeviceScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Center(
                   child: Text(
-                    'The pairing code appears in your parent\'s app',
+                    'Point the camera at the QR code shown on your own phone. The pairing code fills in automatically.',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 10,
-                      fontWeight: FontWeight.w500,
                       color: Color(0xFF8D8A99),
+                      height: 1.4,
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 const _OrDivider(),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 const Text(
-                  'Pairing code',
+                  'Enter code manually',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
@@ -494,25 +538,151 @@ class _PairDeviceScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Device name',
+                  'This code is only used once to connect your child\u2019s phone.',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: Color(0xFF8D8A99),
+                    height: 1.4,
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  _SetupError(message: error!),
+                ],
+                const Spacer(),
+                AnimatedBuilder(
+                  animation: codeController,
+                  builder: (context, _) {
+                    final code = codeController.text
+                        .replaceAll(RegExp('[^A-Za-z0-9]'), '')
+                        .toUpperCase();
+                    return _PrimaryButton(
+                      label: 'Continue',
+                      onPressed: code.length >= 8 ? onContinue : null,
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+                const _StepDots(activeStep: 1),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChildNameScreen extends StatelessWidget {
+  const _ChildNameScreen({
+    required this.nameController,
+    required this.code,
+    required this.busy,
+    required this.error,
+    required this.onConnect,
+    required this.onBack,
+  });
+
+  final TextEditingController nameController;
+  final String code;
+  final bool busy;
+  final String? error;
+  final VoidCallback onConnect;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _SetupHeader(step: 2, onBack: onBack),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _BrandCaption(caption: 'GuardianLens'),
+                const SizedBox(height: 4),
+                const Text(
+                  'Set Child name',
+                  style: TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.04,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Enter the name you use for your child. It will appear in your GuardianLens app.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF777483),
+                    height: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F2FC),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.key_outlined,
+                        size: 16,
+                        color: Color(0xFF0757C9),
+                      ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Pairing code',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF777483),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        code,
+                        key: const Key('setup-paired-code'),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1,
+                          color: Color(0xFF0757C9),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  'Child name',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
                 TextField(
-                  key: const Key('setup-device-name'),
+                  key: const Key('setup-child-name'),
                   controller: nameController,
                   textCapitalization: TextCapitalization.words,
                   maxLength: 60,
                   decoration: InputDecoration(
                     counterText: '',
-                    hintText: 'e.g. My phone',
+                    hintText: 'e.g. Alex',
                     hintStyle: const TextStyle(
                       color: Color(0xFFC2BFCD),
                       fontSize: 14,
                     ),
                     prefixIcon: const Icon(
-                      Icons.smartphone,
-                      size: 17,
+                      Icons.child_care_outlined,
+                      size: 18,
                       color: Color(0xFF8D8A99),
                     ),
                     filled: true,
@@ -537,7 +707,7 @@ class _PairDeviceScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'This code is only used once to connect your device.',
+                  'Use the name you will easily recognise, like Alex or Aisha.',
                   style: TextStyle(
                     fontSize: 10,
                     color: Color(0xFF8D8A99),
@@ -546,49 +716,55 @@ class _PairDeviceScreen extends StatelessWidget {
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.error_outline,
-                        size: 16,
-                        color: Color(0xFFC15E14),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          error!,
-                          style: const TextStyle(
-                            color: Color(0xFFC15E14),
-                            fontSize: 11,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  _SetupError(message: error!),
                 ],
                 const Spacer(),
                 AnimatedBuilder(
-                  animation: Listenable.merge([codeController, nameController]),
+                  animation: nameController,
                   builder: (context, _) {
-                    final code = codeController.text
-                        .replaceAll(RegExp('[^A-Za-z0-9]'), '')
-                        .toUpperCase();
                     final canConnect =
-                        !busy &&
-                        code.length >= 8 &&
-                        nameController.text.trim().isNotEmpty;
+                        !busy && nameController.text.trim().isNotEmpty;
                     return _PrimaryButton(
-                      label: 'Connect device',
+                      label: 'Connect child\u2019s phone',
                       loading: busy,
                       onPressed: canConnect ? onConnect : null,
                     );
                   },
                 ),
                 const SizedBox(height: 16),
-                const _StepDots(activeStep: 1),
+                const _StepDots(activeStep: 2),
               ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SetupError extends StatelessWidget {
+  const _SetupError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(
+          Icons.error_outline,
+          size: 16,
+          color: Color(0xFFC15E14),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            message,
+            style: const TextStyle(
+              color: Color(0xFFC15E14),
+              fontSize: 11,
+              height: 1.4,
             ),
           ),
         ),
@@ -620,7 +796,7 @@ class _PermissionsScreen extends StatelessWidget {
 
     return Column(
       children: [
-        const _SetupHeader(step: 2, onBack: null),
+        const _SetupHeader(step: 3, onBack: null),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
@@ -639,7 +815,7 @@ class _PermissionsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'GuardianLens needs these permissions to notice risky content and keep your protection running.',
+                  'GuardianLens needs these permissions to notice risky content and keep monitoring active on your child\u2019s phone.',
                   style: TextStyle(
                     fontSize: 12,
                     color: Color(0xFF777483),
@@ -651,7 +827,7 @@ class _PermissionsScreen extends StatelessWidget {
                   icon: Icons.smartphone,
                   title: 'Screen monitoring',
                   description:
-                      'Helps spot content that may not be safe for you.',
+                      'Helps spot content that may not be safe for your child.',
                   status: accessibilityGranted ? 'Granted' : 'Needed',
                   statusColor: accessibilityGranted
                       ? const Color(0xFF1D9E75)
@@ -665,7 +841,8 @@ class _PermissionsScreen extends StatelessWidget {
                 _PermissionRow(
                   icon: Icons.schedule,
                   title: 'App limits',
-                  description: 'Helps apply the app schedules and limits your parent sets.',
+                  description:
+                      'Helps apply the app schedules and limits you set in GuardianLens.',
                   status: usageGranted ? 'Granted' : 'Needed',
                   statusColor: usageGranted
                       ? const Color(0xFF1D9E75)
@@ -693,7 +870,7 @@ class _PermissionsScreen extends StatelessWidget {
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Screen images stay on this device. They are not uploaded or shared with anyone.',
+                          'Screen images stay on this phone. They are not uploaded or shared with anyone.',
                           style: TextStyle(
                             fontSize: 11,
                             color: Color(0xFF777483),
@@ -726,7 +903,7 @@ class _PermissionsScreen extends StatelessWidget {
                     ),
                   ),
                 const SizedBox(height: 8),
-                const _StepDots(activeStep: 2),
+                const _StepDots(activeStep: 3),
               ],
             ),
           ),
@@ -786,8 +963,8 @@ class _CompleteScreen extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             ready
-                ? 'Your device is connected and GuardianLens is now quietly looking out for you.'
-                : 'Your device is connected. Allow monitoring in Android settings to finish protecting this device.',
+                ? 'Your child\u2019s phone is connected and GuardianLens is now quietly looking out for them.'
+                : 'Your child\u2019s phone is connected. Allow monitoring in Android settings to finish protecting it.',
             style: const TextStyle(
               fontSize: 14,
               color: Color(0xFF777483),
@@ -834,7 +1011,7 @@ class _CompleteScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Connected to your parent',
+                            'Linked to your GuardianLens account',
                             style: TextStyle(
                               fontSize: 11,
                               color: Color(0xFF777483),
@@ -896,7 +1073,7 @@ class _CompleteScreen extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          const _StepDots(activeStep: 3),
+          const _StepDots(activeStep: 4),
           const SizedBox(height: 20),
           _PrimaryButton(label: 'Continue', onPressed: onComplete),
         ],
@@ -1104,7 +1281,7 @@ class _StepDots extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(4, (index) {
+      children: List.generate(5, (index) {
         final active = index == activeStep;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 180),
@@ -1189,7 +1366,7 @@ class _OrDivider extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Text(
-            'enter it below',
+            'or enter manually',
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w600,

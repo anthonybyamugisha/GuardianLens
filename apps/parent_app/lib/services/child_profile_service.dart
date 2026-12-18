@@ -13,16 +13,16 @@ class ChildProfileServiceException implements Exception {
 }
 
 class ChildProfileService {
-  ChildProfileService({http.Client? client, this._token})
+  ChildProfileService({http.Client? client, this.token})
       : _client = client ?? http.Client();
 
   final http.Client _client;
-  final String? _token;
+  final String? token;
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
-        if (_token != null && _token.isNotEmpty)
-          'Authorization': 'Bearer $_token',
+        if (token != null && token!.isNotEmpty)
+          'Authorization': 'Bearer $token',
       };
 
   Uri _uri([String path = '']) =>
@@ -31,7 +31,10 @@ class ChildProfileService {
   Future<List<ChildProfile>> listChildren() async {
     final response = await _client.get(_uri(), headers: _headers);
     if (response.statusCode == 200) {
-      final List<dynamic> data = jsonDecode(response.body) as List<dynamic>;
+      final decoded = jsonDecode(response.body);
+      final List<dynamic> data = decoded is Map<String, dynamic>
+          ? (decoded['results'] as List<dynamic>? ?? <dynamic>[])
+          : decoded as List<dynamic>;
       return data
           .map((e) => ChildProfile.fromJson(e as Map<String, dynamic>))
           .toList();

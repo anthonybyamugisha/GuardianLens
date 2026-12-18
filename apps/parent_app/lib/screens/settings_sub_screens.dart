@@ -73,7 +73,7 @@ class SettingsDevicesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SettingsSubScreen(
-      title: 'Paired devices',
+      title: 'Children\u2019s devices',
       onBack: onBack,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -93,7 +93,7 @@ class SettingsDevicesScreen extends StatelessWidget {
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'No devices linked yet. Add a child device to start monitoring.',
+                      'No children linked yet. Add Child to start monitoring.',
                       style: TextStyle(fontSize: 13, height: 1.5, color: context.colors.textSecondary),
                     ),
                   ),
@@ -204,7 +204,7 @@ class SettingsDevicesScreen extends StatelessWidget {
               elevation: 0,
             ),
             icon: Icon(Icons.add, size: 17),
-            label: Text('Add new device', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            label: Text('Add Child', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -517,13 +517,13 @@ class _PrivacySettingsScreenState extends State<PrivacySettingsScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'Temporarily stop monitoring all paired devices. Resume at any time.',
+                  'Temporarily stop monitoring all children\u2019s devices. Resume at any time.',
                   style: TextStyle(fontSize: 12, height: 1.6, color: context.colors.textSecondary),
                 ),
                 if (!widget.canPause) ...[
                   SizedBox(height: 8),
                   Text(
-                    'Pair a device first.',
+                    'Add Child first.',
                     style: TextStyle(fontSize: 11, color: context.colors.textFaint),
                   ),
                 ],

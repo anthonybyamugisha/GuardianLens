@@ -13,8 +13,12 @@ class AlertQuerySet(models.QuerySet):
     def for_family(self, family):
         if family is None:
             return self.none()
+        # Prefer the owning device's family. Only device-less events fall back
+        # to the family stored on the event, preventing cross-family leaks when
+        # the two disagree.
         return self.filter(
-            models.Q(event__family=family) | models.Q(event__device__family=family)
+            models.Q(event__device__family=family)
+            | models.Q(event__device__isnull=True, event__family=family)
         )
 
 

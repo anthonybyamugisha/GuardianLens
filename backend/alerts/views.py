@@ -3,6 +3,7 @@ from rest_framework import generics, permissions
 from accounts.access import family_for
 from alerts.models import Alert
 from alerts.serializers import AlertSerializer
+from alerts.services import sync_monitoring_stopped_alerts
 
 
 class AlertListView(generics.ListAPIView):
@@ -16,6 +17,12 @@ class AlertListView(generics.ListAPIView):
         family = family_for(self.request.user)
         if family is None:
             return Alert.objects.none()
+
+        # A missing heartbeat is visible to the parent on their next alert
+        # check, without requiring a separate scheduler in this project.
+        # Scope the derived alerts to this family so one parent's check does
+        # not create alerts for another family's devices.
+        sync_monitoring_stopped_alerts(family=family)
 
         queryset = Alert.objects.for_family(family).select_related(
             "event", "event__device"

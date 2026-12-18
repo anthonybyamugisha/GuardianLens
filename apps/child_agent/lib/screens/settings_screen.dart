@@ -9,6 +9,7 @@ import '../models/monitoring_rule.dart';
 import '../services/api_client.dart';
 import '../services/device_session.dart';
 import '../services/rule_cache.dart';
+import '../services/screen_capture.dart';
 import '../theme.dart';
 import '../widgets/card_widget.dart';
 import '../widgets/child_screen_header.dart';
@@ -27,6 +28,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  static const ScreenCapture _capture = ScreenCapture();
   static const Map<String, String> _knownApps = {
     'com.google.android.youtube': 'YouTube',
     'com.instagram.android': 'Instagram',
@@ -47,6 +49,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _connected = false;
   bool _usingCachedRule = false;
   bool _unpairing = false;
+  bool _deviceAdminActive = false;
+  bool _uninstallBlocked = false;
   String? _error;
 
   bool get _hasBackend => widget.api != null && widget.session != null;
@@ -58,6 +62,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _loading = true;
       unawaited(_load());
     }
+    unawaited(_loadProtection());
+  }
+
+  Future<void> _loadProtection() async {
+    final results = await Future.wait<bool>([
+      _capture.isDeviceAdminActive(),
+      _capture.isUninstallBlocked(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _deviceAdminActive = results[0];
+      _uninstallBlocked = results[1];
+    });
+  }
+
+  Future<void> _enableRemovalProtection() async {
+    var active = await _capture.isDeviceAdminActive();
+    if (!active) {
+      active = await _capture.activateDeviceAdmin();
+    }
+    if (active) {
+      await _capture.setUninstallBlocked(true);
+    }
+    await _loadProtection();
+    if (!mounted) return;
+    _showInfo(
+      context,
+      title: 'Removal protection',
+      message: active
+          ? 'GuardianLens is protected from being removed while your parent monitors this device.'
+          : 'Removal protection was not enabled. You can turn it on here at any time.',
+    );
+  }
+
+  String get _protectionSubtitle {
+    if (_uninstallBlocked) return 'Active — uninstall is blocked';
+    if (_deviceAdminActive) {
+      return 'Active — deactivate in Settings before uninstalling';
+    }
+    return 'Tap to protect GuardianLens from removal';
   }
 
   Future<void> _load() async {
@@ -295,6 +339,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ],
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          CardWidget(
+            padding: EdgeInsets.zero,
+            child: _SettingAction(
+              icon: Icons.shield_outlined,
+              title: 'Removal protection',
+              subtitle: _protectionSubtitle,
+              onTap: _enableRemovalProtection,
             ),
           ),
           const SizedBox(height: 20),

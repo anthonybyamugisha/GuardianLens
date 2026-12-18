@@ -1,4 +1,5 @@
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,6 +10,23 @@ from devices.models import Device
 from devices.permissions import IsPairedDevice
 from monitoring.models import MonitoringRule
 from monitoring.serializers import MonitoringRuleSerializer
+
+
+class ChildHeartbeatView(APIView):
+    """Record that a paired device's background monitor is still alive."""
+
+    authentication_classes = [DeviceCredentialAuthentication]
+    permission_classes = [IsPairedDevice]
+
+    def post(self, request, *args, **kwargs):
+        device = request.auth
+        device.mark_seen()
+        return Response(
+            {
+                "status": "ok",
+                "server_time": timezone.now(),
+            }
+        )
 
 
 class DeviceRuleView(FamilyScopedQuerysetMixin, generics.RetrieveUpdateAPIView):

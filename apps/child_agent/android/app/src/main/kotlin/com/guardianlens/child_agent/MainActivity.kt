@@ -3,6 +3,7 @@ package com.guardianlens.child_agent
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AppOpsManager
+import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
@@ -20,9 +21,11 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val CHANNEL = "guardianlens/capture"
         const val REQUEST_CODE = 0xC0DE
+        const val ADMIN_REQUEST_CODE = 0xAD01
     }
 
     private var pendingResult: MethodChannel.Result? = null
+    private var pendingAdminResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -72,6 +75,17 @@ class MainActivity : FlutterActivity() {
                     "openAccessibilitySettings" -> {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         result.success(true)
+                    }
+                    "isDeviceAdminActive" ->
+                        result.success(DeviceProtection.isAdminActive(this))
+                    "isDeviceOwner" ->
+                        result.success(DeviceProtection.isDeviceOwner(this))
+                    "isUninstallBlocked" ->
+                        result.success(DeviceProtection.isUninstallBlocked(this))
+                    "activateDeviceAdmin" -> activateDeviceAdmin(result)
+                    "setUninstallBlocked" -> {
+                        val blocked = call.argument<Boolean>("blocked") ?: true
+                        result.success(DeviceProtection.setUninstallBlocked(this, blocked))
                     }
                     "clearMonitorData" -> {
                         NativeMonitorStore(this).clearSessionData()
@@ -145,6 +159,37 @@ class MainActivity : FlutterActivity() {
         return enabledServices.split(':').contains(component)
     }
 
+    private fun activateDeviceAdmin(result: MethodChannel.Result) {
+        if (DeviceProtection.isAdminActive(this)) {
+            if (DeviceProtection.isDeviceOwner(this)) {
+                DeviceProtection.setUninstallBlocked(this, true)
+            }
+            result.success(true)
+            return
+        }
+        if (pendingAdminResult != null) {
+            result.error(
+                "busy",
+                "A device protection request is already in progress",
+                null,
+            )
+            return
+        }
+        pendingAdminResult = result
+        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(
+                DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                DeviceProtection.adminComponent(this@MainActivity),
+            )
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Allow GuardianLens to protect this app from being removed " +
+                    "while your parent is monitoring this device.",
+            )
+        }
+        startActivityForResult(intent, ADMIN_REQUEST_CODE)
+    }
+
     private fun requestCapturePermission(result: MethodChannel.Result) {
         if (pendingResult != null) {
             result.error("busy", "A capture permission request is already in progress", null)
@@ -159,6 +204,16 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ADMIN_REQUEST_CODE) {
+            val result = pendingAdminResult
+            pendingAdminResult = null
+            val active = DeviceProtection.isAdminActive(this)
+            if (active && DeviceProtection.isDeviceOwner(this)) {
+                DeviceProtection.setUninstallBlocked(this, true)
+            }
+            result?.success(active)
+            return
+        }
         if (requestCode != REQUEST_CODE) return
 
         val result = pendingResult

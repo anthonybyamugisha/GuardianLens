@@ -47,7 +47,7 @@ void main() {
 
     // Ahem test-font can cause harmless overflow exceptions; clear them.
     tester.takeException();
-    expect(find.text('Your devices'), findsOneWidget, reason: 'devices screen should render');
+    expect(find.text('Your children'), findsOneWidget, reason: 'children screen should render');
   });
 
   testWidgets('signup to devices renders at phone size', (tester) async {
@@ -71,6 +71,6 @@ void main() {
 
     // Ahem test-font can cause harmless overflow exceptions; clear them.
     tester.takeException();
-    expect(find.text('Your devices'), findsOneWidget, reason: 'devices screen after signup');
+    expect(find.text('Your children'), findsOneWidget, reason: 'children screen after signup');
   });
 }

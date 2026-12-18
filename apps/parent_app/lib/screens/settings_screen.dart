@@ -15,13 +15,15 @@ class SettingsScreen extends StatelessWidget {
     required this.onSecurity,
     required this.onSignOut,
     required this.onBack,
+    this.onChildProfiles,
     this.userName = 'Your profile',
     this.userEmail = '',
-    this.deviceLabel = 'No devices connected',
+    this.deviceLabel = 'No children connected',
   });
 
   final bool paired;
   final VoidCallback onDevices;
+  final VoidCallback? onChildProfiles;
   final VoidCallback onNotifications;
   final VoidCallback onPrivacy;
   final VoidCallback onProfile;
@@ -116,14 +118,21 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
             _SettingsSection(
-              title: 'Device management',
+              title: 'Children & devices',
               children: [
                 _SettingsRow(
                   icon: Icons.smartphone,
-                  title: 'Paired devices',
+                  title: 'Children\u2019s devices',
                   detail: deviceLabel,
                   onTap: onDevices,
                 ),
+                if (onChildProfiles != null)
+                  _SettingsRow(
+                    icon: Icons.child_care_outlined,
+                    title: 'Child profiles',
+                    detail: 'Add or manage your children',
+                    onTap: onChildProfiles,
+                  ),
               ],
             ),
             _SettingsSection(

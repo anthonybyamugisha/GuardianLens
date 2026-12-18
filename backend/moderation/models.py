@@ -16,8 +16,12 @@ class ModerationEventQuerySet(models.QuerySet):
     def for_family(self, family):
         if family is None:
             return self.none()
+        # When an event belongs to a device, the device's family is the source
+        # of truth. A mismatched legacy ``family`` value must not leak the
+        # event to another family. Device-less events use their own family.
         return self.filter(
-            models.Q(family=family) | models.Q(device__family=family)
+            models.Q(device__family=family)
+            | models.Q(device__isnull=True, family=family)
         )
 
     def high_risk(self):

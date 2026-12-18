@@ -4,9 +4,14 @@ import '../theme.dart';
 import '../widgets/fields.dart';
 
 class PairingSuccessScreen extends StatelessWidget {
-  PairingSuccessScreen({super.key, required this.onDashboard});
+  PairingSuccessScreen({
+    super.key,
+    required this.onDashboard,
+    this.onAddAnotherChild,
+  });
 
   final VoidCallback onDashboard;
+  final VoidCallback? onAddAnotherChild;
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +32,7 @@ class PairingSuccessScreen extends StatelessWidget {
             ),
             SizedBox(height: 28),
             Text(
-              'Devices connected!',
+              'Child connected!',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 27,
@@ -38,7 +43,7 @@ class PairingSuccessScreen extends StatelessWidget {
             ),
             SizedBox(height: 12),
             Text(
-              'The child device is now linked to your dashboard. Monitoring starts as soon as it is enabled.',
+              'Your child\u2019s device is now linked to your dashboard. Monitoring starts as soon as it is enabled.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, height: 1.6, color: context.colors.textSecondary),
             ),
@@ -48,6 +53,28 @@ class PairingSuccessScreen extends StatelessWidget {
               icon: Icons.arrow_forward,
               onPressed: onDashboard,
             ),
+            if (onAddAnotherChild != null) ...[
+              SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onAddAnotherChild,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primaryBlue,
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    side: BorderSide(color: context.colors.blueChipBorder),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(Icons.person_add_alt_1_outlined, size: 17),
+                  label: Text(
+                    'Add Another Child',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
             SizedBox(height: 16),
             Text(
               'Privacy settings are on by default',
@@ -121,7 +148,7 @@ class PairingFailedScreen extends StatelessWidget {
                   padding: EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                child: Text('Back to devices', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                child: Text('Back to children', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               ),
             ),
           ],
