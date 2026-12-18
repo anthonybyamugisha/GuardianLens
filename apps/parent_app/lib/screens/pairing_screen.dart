@@ -203,13 +203,18 @@ class _PairingScreenState extends State<PairingScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         else
-                          Text(
-                            _code,
-                            style: TextStyle(
-                              fontSize: 27,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 3,
-                              color: AppColors.primaryBlue,
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _code,
+                                style: TextStyle(
+                                  fontSize: 27,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 3,
+                                  color: AppColors.primaryBlue,
+                                ),
+                              ),
                             ),
                           ),
                         SizedBox(width: 12),
@@ -235,16 +240,19 @@ class _PairingScreenState extends State<PairingScreen> {
                     children: [
                       Icon(Icons.schedule, size: 14),
                       SizedBox(width: 4),
-                      Text(
-                        _loading
-                            ? 'Creating a secure code...'
-                            : expired
-                                ? 'Code expired'
-                                : 'Expires in $minutes:$remaining',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: expired ? AppColors.dangerRedLight : AppColors.amber,
+                      Flexible(
+                        child: Text(
+                          _loading
+                              ? 'Creating a secure code...'
+                              : expired
+                                  ? 'Code expired'
+                                  : 'Expires in $minutes:$remaining',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: expired ? AppColors.dangerRedLight : AppColors.amber,
+                          ),
                         ),
                       ),
                     ],
@@ -357,15 +365,18 @@ class _PairingScreenState extends State<PairingScreen> {
                     else
                       Icon(Icons.refresh, size: 17),
                     SizedBox(width: 8),
-                    Text(
-                      _loading
-                          ? 'Requesting a new code...'
-                          : expired
-                              ? 'Code expired — generate a new one'
-                              : _error != null
-                                  ? 'Retry code request'
-                                  : 'Generate new code',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    Flexible(
+                      child: Text(
+                        _loading
+                            ? 'Requesting a new code...'
+                            : expired
+                                ? 'Code expired — generate a new one'
+                                : _error != null
+                                    ? 'Retry code request'
+                                    : 'Generate new code',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ],
                 ),

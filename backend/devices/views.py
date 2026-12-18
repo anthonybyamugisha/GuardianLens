@@ -3,7 +3,9 @@ from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 
 from accounts.access import FamilyScopedQuerysetMixin
+from devices.authentication import DeviceCredentialAuthentication
 from devices.models import Device
+from devices.permissions import IsPairedDevice
 from devices.serializers import DeviceSerializer
 
 
@@ -37,6 +39,17 @@ class DeviceRevokeView(FamilyScopedQuerysetMixin, generics.GenericAPIView):
             self.get_serializer(device).data,
             status=status.HTTP_200_OK,
         )
+
+
+class ChildDeviceProfileView(generics.RetrieveAPIView):
+    """Return the paired device's own profile to the child app."""
+
+    authentication_classes = [DeviceCredentialAuthentication]
+    permission_classes = [IsPairedDevice]
+    serializer_class = DeviceSerializer
+
+    def get_object(self):
+        return self.request.auth
 
 
 class DeviceMonitoringToggleView(FamilyScopedQuerysetMixin, generics.GenericAPIView):

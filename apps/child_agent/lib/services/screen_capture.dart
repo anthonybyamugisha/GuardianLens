@@ -148,4 +148,37 @@ class ScreenCapture {
       // Desktop previews do not have a native monitor.
     }
   }
+
+  /// Shared per-day app usage tracked by the native background monitor.
+  /// Returns null when the native store is unavailable so callers can fall
+  /// back to their local storage.
+  Future<String?> loadUsageRaw() async {
+    try {
+      return await _channel.invokeMethod<String>('loadAppUsage');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Persists the shared usage record in the native store. Returns false when
+  /// the native store is unavailable.
+  Future<bool> saveUsageRaw(String raw) async {
+    try {
+      await _channel.invokeMethod<void>('saveAppUsage', <String, dynamic>{
+        'raw': raw,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> clearUsageRaw() async {
+    try {
+      await _channel.invokeMethod<void>('clearAppUsage');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }

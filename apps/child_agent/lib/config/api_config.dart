@@ -17,6 +17,7 @@ class ApiConfig {
   );
 
   static const String redeemPairingCodePath = '/api/pairing/redeem/';
+  static const String deviceProfilePath = '/api/device/profile/';
   static const String deviceRulePath = '/api/device/rule/';
   static const String deviceRuleAckPath = '/api/device/rule/ack/';
   static const String deviceHeartbeatPath = '/api/device/heartbeat/';

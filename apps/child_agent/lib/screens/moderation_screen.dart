@@ -2,21 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 
 import '../config/api_config.dart';
-import '../config/moderation_config.dart';
 import '../models/monitoring_rule.dart';
 import '../services/api_client.dart';
 import '../services/app_control_gate.dart';
 import '../services/device_session.dart';
 import '../services/event_queue.dart';
-import '../services/moderator.dart';
-import '../services/monitor_controller.dart';
 import '../services/rule_cache.dart';
+import '../services/screen_capture.dart';
 import '../theme.dart';
 import '../widgets/child_screen_header.dart';
-import '../widgets/warning_overlay.dart';
 
 /// Protection screen for the on-device moderator.
 ///
@@ -43,19 +39,20 @@ class ModerationScreen extends StatefulWidget {
 
 class _ModerationScreenState extends State<ModerationScreen>
     with WidgetsBindingObserver {
-  static const _uuid = Uuid();
+  static const ScreenCapture _capture = ScreenCapture();
 
-  ModeratorClassifier? _classifier;
-  MonitorController? _controller;
   Timer? _ruleTimer;
   Timer? _retryTimer;
   Timer? _controlTimer;
+  Timer? _heartbeatTimer;
 
   final EventQueue _eventQueue = EventQueue();
   final RuleCache _ruleCache = RuleCache();
   final AppControlGate _appControlGate = AppControlGate();
   bool _flushingEvents = false;
   bool _enforcingControls = false;
+  bool _unpairing = false;
+  bool _initialized = false;
 
   /// Last time sampled screen time was counted against the app controls.
   DateTime? _lastControlTick;
@@ -84,39 +81,31 @@ class _ModerationScreenState extends State<ModerationScreen>
     _ruleTimer?.cancel();
     _retryTimer?.cancel();
     _controlTimer?.cancel();
-    _controller?.stop();
-    _classifier?.dispose();
+    _heartbeatTimer?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Do not charge time spent while the app was backgrounded to the Flutter
+    // controls gate; the native monitor has already accounted for that time.
+    _lastControlTick = null;
     if (state != AppLifecycleState.resumed) return;
-    final rule = _rule;
-    if (rule != null) {
-      unawaited(_configureNative(rule));
-    } else {
-      unawaited(_refreshNativeStatus());
-    }
+    unawaited(_refreshOnResume());
+  }
+
+  Future<void> _refreshOnResume() async {
+    await _refreshNativeStatus();
+    if (!mounted) return;
+    // Pick up parent changes and re-evaluate schedules/limits immediately.
+    await _syncRule();
   }
 
   Future<void> _load() async {
     try {
-      final classifier = await ModeratorClassifier.load();
-      final controller = MonitorController(classifier: classifier)
-        ..onWarning = _handleWarning
-        ..onError = _handleError;
-      if (!mounted) {
-        classifier.dispose();
-        return;
-      }
-      setState(() {
-        _classifier = classifier;
-        _controller = controller;
-      });
       await _refreshNativeStatus();
       if (!mounted) return;
-      await _syncRule(controller);
+      await _syncRule();
       if (!mounted) return;
       // Parent changes should reach the child without a restart.
       _ruleTimer ??= Timer.periodic(
@@ -135,6 +124,13 @@ class _ModerationScreenState extends State<ModerationScreen>
         const Duration(seconds: 15),
         (_) => _enforceAppControls(),
       );
+      // The backend uses this to notice when protection stops running.
+      _heartbeatTimer ??= Timer.periodic(
+        const Duration(seconds: 60),
+        (_) => _sendHeartbeat(),
+      );
+      if (mounted) setState(() => _initialized = true);
+      unawaited(_sendHeartbeat());
       unawaited(_flushEvents());
     } catch (error) {
       if (!mounted) return;
@@ -145,9 +141,8 @@ class _ModerationScreenState extends State<ModerationScreen>
   /// Fetches the parent's rule, applies it, then acknowledges the version.
   /// When the server is unreachable, the last saved rule keeps protection
   /// running with a clear offline message.
-  Future<void> _syncRule([MonitorController? controller]) async {
-    final target = controller ?? _controller;
-    if (target == null || _syncingRule) return;
+  Future<void> _syncRule() async {
+    if (_syncingRule || !mounted) return;
 
     setState(() {
       _syncingRule = true;
@@ -158,7 +153,7 @@ class _ModerationScreenState extends State<ModerationScreen>
       final rule = await widget.api.fetchRule();
       await _ruleCache.save(rule.toJson());
       if (!mounted) return;
-      await _applyRule(rule, target);
+      await _applyRule(rule);
       if (!mounted) return;
       setState(() {
         _rule = rule;
@@ -167,6 +162,7 @@ class _ModerationScreenState extends State<ModerationScreen>
       });
       await _enforceAppControls();
       if (!mounted) return;
+      unawaited(_sendHeartbeat());
 
       if (rule.needsAcknowledgement) {
         try {
@@ -175,6 +171,11 @@ class _ModerationScreenState extends State<ModerationScreen>
           if (!mounted) return;
           setState(() => _rule = acknowledged);
         } on ApiException catch (error) {
+          if (error.isUnauthorized) {
+            if (!mounted) return;
+            await _handleUnpaired();
+            return;
+          }
           if (!mounted) return;
           setState(() {
             _ruleError =
@@ -195,7 +196,7 @@ class _ModerationScreenState extends State<ModerationScreen>
       final cached = await _readCachedRule();
       if (!mounted) return;
       if (cached != null) {
-        await _applyRule(cached, target);
+        await _applyRule(cached);
         if (!mounted) return;
         setState(() {
           _rule = cached;
@@ -215,7 +216,7 @@ class _ModerationScreenState extends State<ModerationScreen>
       final cached = await _readCachedRule();
       if (!mounted) return;
       if (cached != null) {
-        await _applyRule(cached, target);
+        await _applyRule(cached);
         if (!mounted) return;
         setState(() {
           _rule = cached;
@@ -244,42 +245,29 @@ class _ModerationScreenState extends State<ModerationScreen>
     }
   }
 
-  Future<void> _applyRule(MonitoringRule rule, MonitorController target) async {
-    target
-      ..threshold = rule.threshold
-      ..sampleInterval = rule.sampleInterval;
-
-    // A parent can pause monitoring for the whole family. Stop the sampler
-    // immediately when this device receives the paused rule (including on
-    // the 60-second poll or when replaying a cached rule).
-    if (rule.isPaused && target.isRunning) {
-      await target.stop();
-      if (!mounted) return;
-      setState(() => _monitoring = false);
-      _lastControlTick = null;
-    }
+  Future<void> _applyRule(MonitoringRule rule) async {
+    // A parent can pause monitoring for the whole family. The native monitor
+    // enforces app schedules/daily limits per package, so `enabled` only
+    // reflects the parent's pause switch here.
     await _configureNative(rule);
   }
 
   /// Gives the native service everything it needs to keep working after this
   /// Flutter screen is closed. No screenshot or text is ever handed to it.
-  /// Protection runs automatically unless the parent pauses it or a schedule
-  /// blocks it.
+  /// Protection runs automatically unless the parent pauses it.
   Future<void> _configureNative(MonitoringRule rule) async {
-    await _controller?.screenCapture.configureMonitor(
+    await _capture.configureMonitor(
       baseUrl: ApiConfig.baseUrl,
       credential: widget.session.credential,
       ruleJson: jsonEncode(rule.toJson()),
-      enabled: !rule.isPaused && !_controlBlocked,
+      enabled: !rule.isPaused,
     );
     await _refreshNativeStatus();
   }
 
   Future<void> _refreshNativeStatus() async {
-    final capture = _controller?.screenCapture;
-    if (capture == null) return;
-    final enabled = await capture.isAccessibilityEnabled();
-    final running = await capture.isNativeMonitorRunning();
+    final enabled = await _capture.isAccessibilityEnabled();
+    final running = await _capture.isNativeMonitorRunning();
     if (!mounted) return;
     setState(() {
       _accessibilityEnabled = enabled;
@@ -288,17 +276,15 @@ class _ModerationScreenState extends State<ModerationScreen>
   }
 
   Future<void> _openAccessibilitySettings() async {
-    await _controller?.screenCapture.openAccessibilitySettings();
+    await _capture.openAccessibilitySettings();
   }
 
   /// Android can identify the foreground app when Usage access was granted.
   /// Desktop previews and denied permission simply fall back to conservative
   /// accounting in [AppControlGate].
   Future<String?> _foregroundPackage() async {
-    final controller = _controller;
-    if (controller == null) return null;
     try {
-      return await controller.foregroundPackage();
+      return await _capture.foregroundPackage();
     } catch (_) {
       return null;
     }
@@ -352,10 +338,7 @@ class _ModerationScreenState extends State<ModerationScreen>
         _controlNote = decision.allowed ? null : decision.reason;
       });
 
-      if (!decision.allowed && _monitoring) {
-        await _controller?.stop();
-        if (!mounted) return;
-        setState(() => _monitoring = false);
+      if (!decision.allowed) {
         _lastControlTick = null;
       }
       if (wasBlocked != _controlBlocked) {
@@ -391,72 +374,56 @@ class _ModerationScreenState extends State<ModerationScreen>
     }
   }
 
+  /// Reports to the backend that protection is alive on this device.
+  Future<void> _sendHeartbeat() async {
+    final rule = _rule;
+    if (rule == null || rule.isPaused) return;
+    // A schedule block is an intentional pause, not a stopped monitor, so it
+    // still reports a heartbeat. Missing accessibility permission does not.
+    if (!_monitoring && !_controlBlocked) return;
+    try {
+      await widget.api.sendHeartbeat();
+    } on ApiException catch (error) {
+      if (error.isUnauthorized) await _handleUnpaired();
+    } catch (_) {
+      // Offline heartbeats are retried on the next timer tick.
+    }
+  }
+
   Future<void> _handleUnpaired() async {
+    if (_unpairing) return;
+    _unpairing = true;
     // Never leave queued events, app usage or a stale rule behind for another
     // child who pairs this device later.
+    _ruleTimer?.cancel();
+    _retryTimer?.cancel();
+    _heartbeatTimer?.cancel();
     _controlTimer?.cancel();
     await _eventQueue.clear();
     await _ruleCache.clear();
     await _appControlGate.clear();
     await widget.session.clear();
     widget.api.credential = null;
-    await _controller?.screenCapture.clearMonitorData();
-    await _controller?.stop();
+    await _capture.clearMonitorData();
+    try {
+      await _capture.stop();
+    } catch (_) {
+      // Desktop previews and tests do not have the native capture service.
+    }
     if (!mounted) return;
     setState(() {
+      _syncingRule = false;
       _lastControlTick = null;
       _controlBlocked = false;
       _controlNote = null;
+      _monitoring = false;
     });
     widget.onUnpaired();
   }
 
-  void _handleWarning(ModerationResult result) {
-    if (!mounted) return;
-    unawaited(_report(result));
-    showWarningOverlay(context);
-  }
-
-  /// Persists one flagged event first, then tries to send it. If the device is
-  /// offline the queued event is retried automatically by [_flushEvents].
-  Future<void> _report(ModerationResult result) async {
-    try {
-      await _eventQueue.enqueue(<String, dynamic>{
-        'event_id': _uuid.v4(),
-        'occurred_at': DateTime.now().toUtc().toIso8601String(),
-        'category': 'sexual',
-        'risk_level': _riskLevel(result.unsafeProbability),
-        'probability': result.unsafeProbability,
-        'threshold': _controller?.threshold ?? ModerationConfig.unsafeThreshold,
-        'decision_reason': 'visual',
-        'warning_shown': true,
-        'details': <String, dynamic>{
-          'model': 'moderator_int8',
-          'label': result.label,
-          'inference_ms': result.elapsed.inMilliseconds,
-          'device': widget.session.deviceName,
-        },
-      });
-      await _flushEvents();
-    } catch (_) {
-      // The report stays queued for the next automatic retry.
-    }
-  }
-
-  static String _riskLevel(double probability) {
-    if (probability >= 0.85) return 'high';
-    if (probability >= 0.60) return 'medium';
-    return 'low';
-  }
-
-  void _handleError(Object error) {
-    if (!mounted) return;
-    setState(() => _error = '$error');
-  }
-
   @override
   Widget build(BuildContext context) {
-    final ready = _classifier != null;
+    final ready = _initialized;
     final rule = _rule;
     final paused = rule?.isPaused ?? false;
     final colors = context.colors;

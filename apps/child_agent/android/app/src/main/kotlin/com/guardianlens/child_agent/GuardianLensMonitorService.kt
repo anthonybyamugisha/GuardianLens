@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import org.json.JSONObject
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -49,6 +50,12 @@ class GuardianLensMonitorService : AccessibilityService() {
     @Volatile
     private var lastHash: Long? = null
 
+    @Volatile
+    private var lastForegroundPackage: String? = null
+
+    @Volatile
+    private var lastUsageTickAt = 0L
+
     private var scheduled = false
 
     override fun onCreate() {
@@ -68,13 +75,12 @@ class GuardianLensMonitorService : AccessibilityService() {
             notificationTimeout = 1_000
         }
         config = store.loadConfig()
+        lastUsageTickAt = System.currentTimeMillis()
         scheduledExecutor.execute { ensureModerator() }
         scheduleTasks()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val current = config ?: return
-        if (!current.enabled || !current.monitoringEnabled) return
         if (event == null) return
 
         val requestedTypes =
@@ -83,8 +89,15 @@ class GuardianLensMonitorService : AccessibilityService() {
         if (event.eventType and requestedTypes == 0) return
 
         val packageName = event.packageName?.toString() ?: return
+        if (packageName != this.packageName) {
+            lastForegroundPackage = packageName
+        }
+
+        val current = config ?: return
+        if (!current.enabled || !current.monitoringEnabled) return
         if (packageName == this.packageName) return
         if (!current.monitoredPackages.contains(packageName)) return
+        if (!isPackageAllowed(current, packageName, System.currentTimeMillis())) return
 
         val now = SystemClock.uptimeMillis()
         val intervalMs = current.sampleIntervalSeconds * 1_000L
@@ -134,6 +147,12 @@ class GuardianLensMonitorService : AccessibilityService() {
             30,
             TimeUnit.SECONDS,
         )
+        scheduledExecutor.scheduleAtFixedRate(
+            { trackUsage() },
+            15,
+            15,
+            TimeUnit.SECONDS,
+        )
     }
 
     private fun ensureModerator() {
@@ -150,16 +169,22 @@ class GuardianLensMonitorService : AccessibilityService() {
         val current = store.loadConfig() ?: return
         try {
             val rule = api.fetchRule(current)
+            if (rule.length() == 0) return
+            // Parent pause/resume can change while Flutter is closed. App
+            // schedules and daily limits are enforced per-package below.
+            val monitoringEnabled = rule.optBoolean("monitoring_enabled", true)
             store.saveConfig(
                 baseUrl = current.baseUrl,
                 credential = current.credential,
                 ruleJson = rule.toString(),
-                enabled = current.enabled,
+                enabled = monitoringEnabled,
             )
             config = store.loadConfig()
             if (rule.optBoolean("needs_acknowledgement")) {
                 config?.let { api.acknowledgeRule(it, rule.optInt("version")) }
             }
+        } catch (_: UnauthorizedException) {
+            handleUnauthorized()
         } catch (_: Exception) {
             // Keep the last known rule while offline.
         }
@@ -167,11 +192,70 @@ class GuardianLensMonitorService : AccessibilityService() {
 
     private fun sendHeartbeat() {
         val current = config ?: return
-        if (!current.enabled || !current.monitoringEnabled) return
+        // A schedule pause is intentional: keep reporting liveness so the
+        // parent does not get a false "monitoring stopped" alert. A parent
+        // pause clears monitoring_enabled and therefore stops heartbeats.
+        if (!current.monitoringEnabled) return
         try {
             api.sendHeartbeat(current)
+        } catch (_: UnauthorizedException) {
+            handleUnauthorized()
         } catch (_: Exception) {
             // The queued-event worker will retry on its own schedule.
+        }
+    }
+
+    /// Clears the revoked credential and all stored session state so the
+    /// service stops working immediately, even while Flutter is closed.
+    private fun handleUnauthorized() {
+        store.clearSessionData()
+        config = null
+        lastForegroundPackage = null
+        lastUsageTickAt = 0L
+        lastHash = null
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.cancel(NOTIFICATION_ID)
+    }
+
+    private fun isPackageAllowed(
+        current: NativeConfig,
+        packageName: String,
+        nowMillis: Long,
+    ): Boolean {
+        val control = current.appControls[packageName] ?: return true
+        val local = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault())
+        val minute = local.hour * 60 + local.minute
+        if (control.startMinute != null && control.endMinute != null) {
+            if (minute < control.startMinute || minute >= control.endMinute) {
+                return false
+            }
+        }
+        val limit = control.dailyLimitMinutes ?: return true
+        val day = local.toLocalDate().toString()
+        return store.usageSeconds(day, packageName) < limit * 60L
+    }
+
+    /// Accumulates foreground time for the monitored app and stores it in the
+    /// same shared usage record the Flutter gate reads.
+    private fun trackUsage() {
+        try {
+            val now = System.currentTimeMillis()
+            val previous = lastUsageTickAt
+            lastUsageTickAt = now
+            val current = config ?: return
+            if (previous <= 0 || !current.enabled || !current.monitoringEnabled) {
+                return
+            }
+            val packageName = lastForegroundPackage ?: return
+            if (!current.monitoredPackages.contains(packageName)) return
+            if (!isPackageAllowed(current, packageName, now)) return
+            val elapsedSeconds = (now - previous).coerceIn(0, 60_000) / 1000
+            if (elapsedSeconds > 0) {
+                val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+                store.addUsage(local.toLocalDate().toString(), packageName, elapsedSeconds)
+            }
+        } catch (_: Exception) {
+            // Usage accounting must never stop the scheduler.
         }
     }
 
@@ -267,6 +351,8 @@ class GuardianLensMonitorService : AccessibilityService() {
         threshold: Float,
         inferenceMs: Long,
     ) {
+        // Drop late results after unpairing cleared the session.
+        if (config == null) return
         val details = JSONObject()
             .put("model", "moderator_int8")
             .put("capture", "accessibility")
@@ -296,6 +382,9 @@ class GuardianLensMonitorService : AccessibilityService() {
                 api.submitEvent(current, event)
                 events.remove(index)
                 store.saveEvents(events)
+            } catch (_: UnauthorizedException) {
+                handleUnauthorized()
+                return
             } catch (_: Exception) {
                 // Keep the event for the next retry.
             }
@@ -367,7 +456,12 @@ class GuardianLensMonitorService : AccessibilityService() {
             val service = instance ?: return
             service.scheduledExecutor.execute {
                 service.config = service.store.loadConfig()
-                service.sendHeartbeat()
+                if (service.config == null) {
+                    service.lastForegroundPackage = null
+                    service.lastUsageTickAt = 0L
+                } else {
+                    service.sendHeartbeat()
+                }
             }
         }
     }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
+import '../models/device_profile.dart';
 import '../models/monitoring_rule.dart';
 
 /// Raised when the backend answers with a non-success status or is unreachable.
@@ -89,6 +90,27 @@ class ChildApiClient {
       name: (deviceMap['name'] as String?)?.trim() ?? name.trim(),
       platform: (deviceMap['platform'] as String?) ?? platform,
       credential: credential,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Device profile and heartbeat
+  // ---------------------------------------------------------------------------
+
+  /// Returns this device's own record from the backend.
+  Future<DeviceProfile> fetchProfile() async {
+    final data = await _send('GET', ApiConfig.deviceProfilePath);
+    return DeviceProfile.fromJson(
+      data is Map<String, dynamic> ? data : const <String, dynamic>{},
+    );
+  }
+
+  /// Tells the backend this paired device is still alive.
+  Future<void> sendHeartbeat() async {
+    await _send(
+      'POST',
+      ApiConfig.deviceHeartbeatPath,
+      body: <String, dynamic>{'status': 'active'},
     );
   }
 

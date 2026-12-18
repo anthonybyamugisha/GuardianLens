@@ -179,6 +179,57 @@ void main() {
     );
   });
 
+  test('fetchProfile reads this device record with its credential', () async {
+    late http.Request captured;
+    final mock = MockClient((request) async {
+      captured = request;
+      return http.Response(
+        jsonEncode({
+          'id': 4,
+          'name': 'Alex phone',
+          'platform': 'android',
+          'monitoring_enabled': true,
+          'paired_at': '2026-12-01T10:00:00Z',
+          'last_seen_at': '2026-12-18T09:30:00Z',
+        }),
+        200,
+      );
+    });
+    final api = ChildApiClient(
+      client: mock,
+      baseUrl: 'http://test.local',
+      credential: '4.device-secret',
+    );
+
+    final profile = await api.fetchProfile();
+
+    expect(captured.url.path, '/api/device/profile/');
+    expect(captured.headers['Authorization'], 'Device 4.device-secret');
+    expect(profile.id, 4);
+    expect(profile.name, 'Alex phone');
+    expect(profile.monitoringEnabled, isTrue);
+    expect(profile.lastSeenAt, isNotNull);
+  });
+
+  test('sendHeartbeat posts to the child heartbeat endpoint', () async {
+    late http.Request captured;
+    final mock = MockClient((request) async {
+      captured = request;
+      return http.Response(jsonEncode({'status': 'ok'}), 200);
+    });
+    final api = ChildApiClient(
+      client: mock,
+      baseUrl: 'http://test.local',
+      credential: '4.device-secret',
+    );
+
+    await api.sendHeartbeat();
+
+    expect(captured.method, 'POST');
+    expect(captured.url.path, '/api/device/heartbeat/');
+    expect(captured.headers['Authorization'], 'Device 4.device-secret');
+  });
+
   test('fetchRule reports when the parent paused monitoring', () async {
     final mock = MockClient(
       (_) async => http.Response(

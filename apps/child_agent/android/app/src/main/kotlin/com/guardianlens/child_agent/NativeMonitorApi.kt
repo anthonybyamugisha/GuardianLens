@@ -5,6 +5,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+/// Raised when the backend no longer accepts this device's credential.
+class UnauthorizedException(message: String) : IOException(message)
+
 /// Small authenticated HTTP client used by the native monitor when Flutter is
 /// not running. It talks only to the GuardianLens backend configured by the app.
 class NativeMonitorApi {
@@ -68,6 +71,11 @@ class NativeMonitorApi {
                 }
             }
             val code = connection.responseCode
+            if (code == 401 || code == 403) {
+                throw UnauthorizedException(
+                    "GuardianLens API rejected the device credential (HTTP $code)",
+                )
+            }
             if (code !in 200..299) {
                 throw IOException("GuardianLens API returned HTTP $code")
             }

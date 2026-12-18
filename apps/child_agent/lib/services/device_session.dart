@@ -56,7 +56,10 @@ class DeviceSession {
     await prefs.setString(_credentialKey, credential);
   }
 
-  Future<void> clear() async {
+  Future<void> clear() => clearStored();
+
+  /// Removes any paired-device session saved on this installation.
+  static Future<void> clearStored() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_deviceIdKey);
     await prefs.remove(_deviceNameKey);
