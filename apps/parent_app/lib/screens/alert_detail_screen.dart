@@ -144,7 +144,9 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
                       SeverityBadge(severity: alert.severity),
                       SizedBox(width: 8),
                       Text(
-                        'Detected automatically',
+                        alert.isMonitoringStopped
+                            ? 'Heartbeat check'
+                            : 'Detected automatically',
                         style: TextStyle(fontSize: 11, color: context.colors.textFaint),
                       ),
                     ],
@@ -167,11 +169,22 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
                   ),
                   SizedBox(height: 12),
-                  _ActionRow(icon: Icons.chat_bubble_outline, text: 'Talk with your child about what they saw'),
-                  SizedBox(height: 12),
-                  _ActionRow(icon: Icons.tune, text: 'Review ${alert.app} monitoring sensitivity'),
-                  SizedBox(height: 12),
-                  _ActionRow(icon: Icons.shield_outlined, text: 'Block similar content automatically'),
+                  if (alert.isMonitoringStopped) ...[
+                    _ActionRow(
+                      icon: Icons.shield_outlined,
+                      text: 'Check that GuardianLens protection is enabled on ${alert.app}',
+                    ),
+                    SizedBox(height: 12),
+                    _ActionRow(icon: Icons.wifi_off, text: 'Confirm the child device still has internet access'),
+                    SizedBox(height: 12),
+                    _ActionRow(icon: Icons.chat_bubble_outline, text: 'Talk with your child about why protection stopped'),
+                  ] else ...[
+                    _ActionRow(icon: Icons.chat_bubble_outline, text: 'Talk with your child about what they saw'),
+                    SizedBox(height: 12),
+                    _ActionRow(icon: Icons.tune, text: 'Review ${alert.app} monitoring sensitivity'),
+                    SizedBox(height: 12),
+                    _ActionRow(icon: Icons.shield_outlined, text: 'Block similar content automatically'),
+                  ],
                 ],
               ),
             ),

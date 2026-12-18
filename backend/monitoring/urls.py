@@ -1,6 +1,11 @@
 from django.urls import path
 
-from monitoring.views import ChildRuleAckView, ChildRuleView, DeviceRuleView
+from monitoring.views import (
+    ChildHeartbeatView,
+    ChildRuleAckView,
+    ChildRuleView,
+    DeviceRuleView,
+)
 
 urlpatterns = [
     path(
@@ -13,5 +18,10 @@ urlpatterns = [
         "device/rule/ack/",
         ChildRuleAckView.as_view(),
         name="child-rule-ack",
+    ),
+    path(
+        "device/heartbeat/",
+        ChildHeartbeatView.as_view(),
+        name="child-heartbeat",
     ),
 ]

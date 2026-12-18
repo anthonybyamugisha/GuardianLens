@@ -196,6 +196,9 @@ class AlertItem {
   /// Backend alert status (`pending`, `sent`, `failed` or `resolved`).
   final String status;
 
+  /// True for a heartbeat alert rather than a content-moderation alert.
+  final bool isMonitoringStopped;
+
   const AlertItem({
     required this.id,
     required this.app,
@@ -207,6 +210,7 @@ class AlertItem {
     required this.accentColor,
     this.occurredAt,
     this.status = 'pending',
+    this.isMonitoringStopped = false,
   });
 
   bool get isResolved => status == 'resolved';
@@ -646,19 +650,30 @@ AlertItem alertItemFromApi(Map<String, dynamic> json) {
   final occurred = _asDate(json['occurred_at']) ??
       _asDate(json['created_at']) ??
       DateTime.now();
+  final details = json['details'];
+  final isMonitoringStopped = details is Map &&
+      details['kind'] == 'monitoring_stopped';
 
   return AlertItem(
     id: '${json['id'] ?? json['event_uuid'] ?? ''}',
     app: appName,
-    title: labelForCategory(category),
-    detail:
-        '${labelForDecision(json['decision_reason'] as String?)} flagged this on $appName.',
+    title: isMonitoringStopped ? 'Monitoring Stopped' : labelForCategory(category),
+    detail: isMonitoringStopped
+        ? 'Protection on $appName stopped sending check-ins. Check the child device.'
+        : '${labelForDecision(json['decision_reason'] as String?)} flagged this on $appName.',
     time: formatRelative(occurred),
-    severity: severityFromRisk(json['risk_level'] as String?),
-    icon: iconForCategory(category),
-    accentColor: colorForCategory(category),
+    severity: isMonitoringStopped
+        ? Severity.high
+        : severityFromRisk(json['risk_level'] as String?),
+    icon: isMonitoringStopped
+        ? Icons.shield_outlined
+        : iconForCategory(category),
+    accentColor: isMonitoringStopped
+        ? AppColors.dangerRedLight
+        : colorForCategory(category),
     occurredAt: occurred,
     status: (json['status'] as String?) ?? 'pending',
+    isMonitoringStopped: isMonitoringStopped,
   );
 }
 
