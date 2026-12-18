@@ -12,6 +12,7 @@ class DevicesScreen extends StatelessWidget {
     required this.onAddDevice,
     required this.onDashboard,
     required this.onBack,
+    this.onChildProfiles,
     this.error,
     this.onRevoke,
     this.onRefresh,
@@ -21,6 +22,7 @@ class DevicesScreen extends StatelessWidget {
   final bool loading;
   final String? error;
   final VoidCallback onAddDevice;
+  final VoidCallback? onChildProfiles;
   final VoidCallback onDashboard;
   final VoidCallback onBack;
   final ValueChanged<DeviceItem>? onRevoke;
@@ -51,7 +53,7 @@ class DevicesScreen extends StatelessWidget {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'Your devices',
+                        'Your children',
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.w600,
@@ -94,6 +96,24 @@ class DevicesScreen extends StatelessWidget {
                   SizedBox(height: 12),
                 ],
               ],
+              if (onChildProfiles != null) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: onChildProfiles,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: context.colors.cardBackground,
+                      foregroundColor: AppColors.primaryBlue,
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      side: BorderSide(color: context.colors.blueChipBorder),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    icon: Icon(Icons.child_care_outlined, size: 17),
+                    label: Text('Manage child profiles', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+                SizedBox(height: 12),
+              ],
               SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
@@ -129,12 +149,15 @@ class DevicesScreen extends StatelessWidget {
                     elevation: 0,
                   ),
                   icon: Icon(Icons.add, size: 18),
-                  label: Text('Add a child device', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  label: Text(
+                    active.isEmpty ? 'Add Child' : 'Add Another Child',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
               SizedBox(height: 16),
               Text(
-                'You can connect more than one device.',
+                'You can add as many children as you need.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11, color: context.colors.textMuted),
               ),
@@ -176,7 +199,7 @@ class _EmptyDeviceCard extends StatelessWidget {
               ),
               Spacer(),
               _Pill(
-                label: 'No devices',
+                label: 'No children',
                 background: context.colors.surfaceFill,
                 foreground: context.colors.textSecondary,
               ),
@@ -184,19 +207,19 @@ class _EmptyDeviceCard extends StatelessWidget {
           ),
           SizedBox(height: 20),
           Text(
-            'Connect a child device',
+            'Add your first child',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: context.colors.textPrimary),
           ),
           SizedBox(height: 8),
           Text(
-            'Pair a device to start seeing safety alerts here.',
+            'Pair your child\u2019s phone to start seeing safety alerts here.',
             style: TextStyle(fontSize: 14, height: 1.6, color: context.colors.textSecondary),
           ),
           SizedBox(height: 16),
           TextButton.icon(
             onPressed: onAddDevice,
             icon: Icon(Icons.qr_code_2, size: 16),
-            label: Text('Pair a device'),
+            label: Text('Add Child'),
           ),
         ],
       ),
@@ -303,7 +326,7 @@ class _DeviceCard extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Unlink device?'),
+        title: const Text('Remove child device?'),
         content: Text(
           '${device.name} will stop syncing and its credential will be cleared.',
         ),

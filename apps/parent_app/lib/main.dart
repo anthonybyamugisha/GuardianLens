@@ -22,6 +22,7 @@ import 'screens/settings_sub_screens.dart';
 import 'screens/signup_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'services/api_client.dart';
+import 'services/child_profile_service.dart';
 import 'services/session_store.dart';
 import 'theme.dart';
 
@@ -142,8 +143,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   }
 
   String get _deviceLabel {
-    if (_devices.isEmpty) return 'No devices connected';
-    if (_devices.length > 1) return '${_devices.length} devices linked';
+    if (_devices.isEmpty) return 'No children connected';
+    if (_devices.length > 1) return '${_devices.length} children linked';
     final device = _devices.first;
     return '${device.name} · ${device.isOnline ? 'Connected' : 'Offline'}';
   }
@@ -637,7 +638,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     switch (_screen) {
       case _Screen.childProfiles:
         return ChildProfilesScreen(
-          onBack: () => _go(_Screen.dashboard),
+          service: ChildProfileService(token: _api.accessToken),
+          onBack: () => _go(_paired ? _Screen.dashboard : _Screen.devices),
         );
 
       case _Screen.welcome:
@@ -681,6 +683,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           loading: _loadingDevices,
           error: _devicesError,
           onAddDevice: () => _go(_Screen.pairing),
+          onChildProfiles: () => _go(_Screen.childProfiles),
           onDashboard: () => _go(_Screen.dashboard),
           onRevoke: _revokeDevice,
           onRefresh: _loadDevices,
@@ -701,6 +704,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           activity: _history,
           onAddDevice: () => _go(_Screen.pairing),
           onDevices: () => _go(_Screen.devices),
+          onChildProfiles: () => _go(_Screen.childProfiles),
           onMonitoring: () => _go(_Screen.monitoring),
           onAlerts: () => _go(_Screen.alerts),
           onHistory: () => _go(_Screen.history),
@@ -796,6 +800,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           userEmail: _userEmail,
           deviceLabel: _deviceLabel,
           onDevices: () => _go(_Screen.settingsDevices),
+          onChildProfiles: () => _go(_Screen.childProfiles),
           onNotifications: () => _go(_Screen.settingsNotifications),
           onPrivacy: () => _go(_Screen.settingsPrivacy),
           onProfile: () => _go(_Screen.profile),
@@ -858,6 +863,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       case _Screen.pairingSuccess:
         return PairingSuccessScreen(
           onDashboard: () => _go(_Screen.dashboard),
+          onAddAnotherChild: () => _go(_Screen.pairing),
         );
 
       case _Screen.pairingFailed:
