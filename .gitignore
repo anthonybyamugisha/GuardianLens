@@ -60,3 +60,9 @@ Thumbs.db
 *.log
 *.tmp
 *.temp
+
+# Flutter build artifacts - ignore IDE generated directories
+apps/parent_app/ios/
+apps/parent_app/macos/
+apps/child_agent/ios/
+apps/child_agent/macos/
