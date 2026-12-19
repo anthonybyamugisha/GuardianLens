@@ -51,16 +51,16 @@ There is therefore a need for an **on-device, transparent and privacy-conscious*
 
 GuardianLens addresses this gap through three cooperating components:
 
-1. **Child agent (Android)** — pairs with a parent account, runs an authorised screen-capture and monitoring pipeline, classifies sampled frames locally with a TensorFlow Lite model, displays a clear warning when content is flagged, and queues minimal event metadata before uploading it to the backend.
-2. **Parent application (Flutter)** — lets a parent or guardian register, manage multiple children, pair child devices using a QR code or manual pairing code, configure monitoring rules and per-app controls, review alerts and activity history, and export reports.
-3. **Backend API (Django REST Framework)** — provides authentication, family-scoped access control, secure device pairing, versioned monitoring rules, idempotent event ingestion, alerts, child profiles and optional scheduled email summaries.
+1. **Child agent (Android)** - pairs with a parent account, runs an authorised screen-capture and monitoring pipeline, classifies sampled frames locally with a TensorFlow Lite model, displays a clear warning when content is flagged, and queues minimal event metadata before uploading it to the backend.
+2. **Parent application (Flutter)** - lets a parent or guardian register, manage multiple children, pair child devices using a QR code or manual pairing code, configure monitoring rules and per-app controls, review alerts and activity history, and export reports.
+3. **Backend API (Django REST Framework)** - provides authentication, family-scoped access control, secure device pairing, versioned monitoring rules, idempotent event ingestion, alerts, child profiles and optional scheduled email summaries.
 
 The system is designed around four principles:
 
-- **On-device inference** — screen frames stay on the child's device.
-- **Explicit authorisation and transparency** — monitoring requires consent and Android permissions, and the child sees warnings and a persistent capture notification.
-- **Offline resilience** — detection and warnings continue without connectivity; queued events are synchronised when the network returns.
-- **Least-privilege reporting** — the backend stores event metadata and alerts, not raw screenshots or screen recordings.
+- **On-device inference** - screen frames stay on the child's device.
+- **Explicit authorisation and transparency** - monitoring requires consent and Android permissions, and the child sees warnings and a persistent capture notification.
+- **Offline resilience** - detection and warnings continue without connectivity; queued events are synchronised when the network returns.
+- **Least-privilege reporting** - the backend stores event metadata and alerts, not raw screenshots or screen recordings.
 
 ---
 
